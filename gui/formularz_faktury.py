@@ -52,6 +52,7 @@ class FormularzFaktury(QObject):
         self._nazwa_pliku: str | None = None
         self._klucz_podsumowania = "invoice.no_document"
         self._aktualizacja_wzorca = False
+        self._skladniki: list = []  # składniki faktury do podsumowania
         self.edycja = self._zbuduj_formularz()
         self.podsumowanie = self._zbuduj_fakture()
         self.odswiez_kategorie()
@@ -157,6 +158,7 @@ class FormularzFaktury(QObject):
             ("form.due", "termin"), ("form.period_from", "od"),
             ("form.period_to", "do"), ("form.status", "status"),
             ("form.paid_date", "oplacono"), ("form.notes", "uwagi"),
+            ("form.components", "skladniki"),
         )
         for klucz, pole in pola:
             etykieta = QLabel()
@@ -261,9 +263,31 @@ class FormularzFaktury(QObject):
             "status": self.wybor_status.currentText(),
             "oplacono": self.ed_oplacono.text() if self.ed_oplacono.isEnabled() else "",
             "uwagi": self.ed_uwagi.toPlainText(),
+            "skladniki": self._opis_skladnikow(),
         }
         for pole, wartosc in wartosci.items():
             self.podsumowanie_wartosci[pole].setText(wartosc.strip() or "—")
+
+    def ustaw_skladniki(self, skladniki: list | None) -> None:
+        """Składniki faktury do podsumowania (z bazy lub zatwierdzone z analizy)."""
+        self._skladniki = list(skladniki or [])
+        self._odswiez_wartosci_podsumowania()
+
+    @property
+    def skladniki(self) -> list:
+        return list(self._skladniki)
+
+    def _opis_skladnikow(self) -> str:
+        from uslugi.skladniki import kwota_ze_znakiem_tekst
+
+        lista = self._skladniki
+        if not lista:
+            return ""
+        wiersze = [f"• {s.nazwa}: {kwota_ze_znakiem_tekst(s.netto_grosze)} zł netto"
+                   for s in lista]
+        suma = sum(s.netto_grosze for s in lista)
+        wiersze.append(t("form.components_sum", sum=kwota_ze_znakiem_tekst(suma)))
+        return "\n".join(wiersze)
 
     def wczytaj_dokument(self, nazwa_pliku: str, zapis: sqlite3.Row | None) -> None:
         self._nazwa_pliku = nazwa_pliku

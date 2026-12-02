@@ -30,6 +30,9 @@ przy każdej zmianie zachowania programu widocznej dla użytkownika.
 - Karta **DANE**: wyniki, ocena każdego pola (krótko; pełny opis w dymku
   po najechaniu myszą), przyciski **Analizuj zaznaczony fragment**
   i **Odczytaj QR**.
+- Karta **SKŁADNIKI**: składniki faktury z tabeli rozliczenia (paliwo,
+  abonament, opłaty dystrybucyjne) z kontrolą sumy; przenoszone i zapisywane
+  razem z fakturą, gdy wszystkie wiersze są poprawne.
 - Karta **AGENT**: wybór modelu, wzorce, wskazówki.
 - Karta **TEKST**: odczytany tekst dokumentu, kopiowanie, ponowny odczyt.
 

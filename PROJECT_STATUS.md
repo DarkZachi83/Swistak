@@ -1,5 +1,14 @@
 # Świstak — PROJECT_STATUS
 
+## Struktura faktury — krok (a): składniki (02.12.2026)
+
+Zaakceptowane przez użytkownika. Migracja 006 (`skladniki_rachunku`),
+ekstrakcja tabeli rozliczenia z tekstu dokumentu, kontrola sum
+(netto = Razem, netto+VAT = brutto, brutto vs do zapłaty), karta SKŁADNIKI
+w Analizie AI, zapis z fakturą, podsumowanie. Daty DD.MM.RRRR na ekranie.
+Dalej: (b) raty planów płatności, (c) statystyki składników.
+[Opis](docs/SKLADNIKI_FAKTURY.md).
+
 ## OCR lokalnym modelem i tryb hybrydowy analizy (02.12.2026)
 
 **Gałąź `feat/ocr-model-lokalny`, do odbioru przez PR.** Tekst odczytu trafia

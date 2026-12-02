@@ -72,6 +72,7 @@ class ZadanieAnalizy(QRunnable):
                 przerwij=self.przerwij, podlacz_provider=self._podlacz_provider,
                 **({"sciezka_pdf": self.sciezka_pdf} if self.sciezka_pdf is not None else {}),
                 **({"timeout": self.limit_czasu} if self.limit_czasu else {}),
+                skladniki=True,
             )
         except ModelWithoutVision as blad:
             if self.przerwij.is_set():

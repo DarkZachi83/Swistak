@@ -1,0 +1,296 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Składniki faktury: usługa, kontrola sum, zapis, ekstrakcja i karta GUI.
+
+Dane wyłącznie zmyślone (fikcyjny dostawca energii, wymyślone stawki).
+"""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PySide6.QtGui import QPainter, QPdfWriter
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+import ustawienia
+from ai_core.errors import InvalidResponse
+from ai_core.ollama import OllamaProvider
+from testy.pomoc_qt import zamknij_widget
+from uslugi.analiza_ai_core import analizuj_przez_ai_core
+from uslugi.analiza_llm import POLA, AnalizaModelu, OcenaPola
+from uslugi.analiza_skladnikow import AnalizaSkladnikow, ocen_skladniki, ocen_wiersz
+from uslugi.rachunki import DaneRachunku, RejestrRachunkow
+from uslugi.skladniki import kontrola_sum, kwota_ze_znakiem, utworz_skladnik
+
+TEKST = """=== STRONA 1 (metoda: tekst) ===
+Sprzedawca: Syntetyczna Energia sp. z o.o.
+Faktura VAT nr E/77/2026 z dnia 05.03.2026
+=== STRONA 2 (metoda: tekst) ===
+Opłata abonamentowa T-1 01.01.2026 28.02.2026 2,0000 mc 5,00000 23 10,00
+Energia czynna G11 01.01.2026 28.02.2026 100 R 400 R 300 kWh 0,50000 23 150,00
+Opłata stała T-1 01.01.2026 28.02.2026 2,0000 mc 20,00000 23 40,00
+Sprzedaż ogółem 200,00 46,00 246,00
+Do zapłaty: 246,00 zł"""
+
+
+def wiersz(nazwa, netto, dowod, **inne):
+    dane = {"nazwa": nazwa, "okres_od": "01.01.2026", "okres_do": "28.02.2026",
+            "ilosc": None, "jednostka": None, "cena_netto": None, "stawka_vat": "23",
+            "wartosc_netto": netto, "dowod": dowod}
+    dane.update(inne)
+    return dane
+
+
+def odpowiedz(netto_trzeci="40,00"):
+    return {
+        "skladniki": [
+            wiersz("Opłata abonamentowa", "10,00",
+                   "Opłata abonamentowa T-1 01.01.2026 28.02.2026 2,0000 mc 5,00000 23 10,00",
+                   ilosc="2,0000", jednostka="mc", cena_netto="5,00000"),
+            wiersz("Energia czynna", "150,00",
+                   "Energia czynna G11 01.01.2026 28.02.2026 100 R 400 R 300 kWh 0,50000 23 150,00",
+                   ilosc="300", jednostka="kWh", cena_netto="0,50000"),
+            wiersz("Opłata stała", netto_trzeci,
+                   "Opłata stała T-1 01.01.2026 28.02.2026 2,0000 mc 20,00000 23 40,00"),
+        ],
+        "razem_netto": "200,00", "razem_vat": "46,00", "razem_brutto": "246,00",
+        "dowod_razem": "Sprzedaż ogółem 200,00 46,00 246,00",
+    }
+
+
+class TestUslugaSkladnikow(unittest.TestCase):
+    def test_skladnik_i_kwoty_ze_znakiem(self):
+        s = utworz_skladnik(nazwa="  Korekta  zużycia ", netto="-12,50", okres_od="01.01.2026",
+                            okres_do="2026-01-31", stawka_vat="23%")
+        self.assertEqual((s.nazwa, s.netto_grosze, s.okres_od, s.stawka_vat),
+                         ("Korekta zużycia", -1250, "2026-01-01", "23"))
+        self.assertEqual(kwota_ze_znakiem("−3,00 zł"), -300)
+        for zle in ({"nazwa": "", "netto": "1,00"}, {"nazwa": "X", "netto": "abc"},
+                    {"nazwa": "X", "netto": "1,00", "okres_od": "31.12.2026",
+                     "okres_do": "01.01.2026"}):
+            with self.subTest(zle=zle), self.assertRaises(ValueError):
+                utworz_skladnik(**zle)
+
+    def test_kontrola_sum(self):
+        lista = [utworz_skladnik(nazwa="A", netto="10,00"), utworz_skladnik(nazwa="B", netto="190,00")]
+        ok = kontrola_sum(lista, razem_netto=20000, razem_vat=4600, razem_brutto=24600,
+                          kwota_do_zaplaty=24600)
+        self.assertTrue(ok.zgodna)
+        self.assertEqual(ok.uwagi, ())
+        zle = kontrola_sum(lista, razem_netto=20100)
+        self.assertFalse(zle.zgodna)
+        self.assertIn("różni się", zle.uwagi[0])
+        nadplata = kontrola_sum(lista, razem_netto=20000, razem_vat=4600,
+                                razem_brutto=24600, kwota_do_zaplaty=10000)
+        self.assertTrue(nadplata.zgodna)  # informacja, nie błąd sumy
+        self.assertIn("nadpłata", nadplata.uwagi[0])
+        self.assertIsNone(kontrola_sum(lista).zgodna)
+
+
+class TestOcenaSkladnikow(unittest.TestCase):
+    def test_poprawne_wiersze_i_suma(self):
+        wynik = ocen_skladniki(odpowiedz(), TEKST, kwota_do_zaplaty=24600)
+        self.assertTrue(wynik.wszystkie_poprawne)
+        self.assertEqual([s.netto_grosze for s in wynik.skladniki], [1000, 15000, 4000])
+        self.assertEqual((wynik.razem_netto, wynik.razem_vat, wynik.razem_brutto),
+                         (20000, 4600, 24600))
+        self.assertTrue(wynik.kontrola.zgodna)
+
+    def test_bledna_wartosc_wiersza_i_sumy(self):
+        wynik = ocen_skladniki(odpowiedz("41,00"), TEKST)
+        self.assertFalse(wynik.wiersze[2].poprawny)
+        self.assertIn("netto", wynik.wiersze[2].komunikat.casefold())
+        self.assertFalse(wynik.kontrola.zgodna)
+
+    def test_wiersz_spoza_tekstu_i_suma_bez_dowodu(self):
+        dane = odpowiedz()
+        dane["skladniki"][0]["dowod"] = "Opłata wymyślona 99,00"
+        dane["dowod_razem"] = "Razem 123,00"
+        wynik = ocen_skladniki(dane, TEKST)
+        self.assertFalse(wynik.wiersze[0].poprawny)
+        self.assertIsNone(wynik.razem_netto)  # suma bez dowodu nie jest używana
+        self.assertIsNone(wynik.kontrola.zgodna)
+
+    def test_wiersz_uzytkownika_sprawdza_tylko_format(self):
+        w = ocen_wiersz({"nazwa": "Opłata dodatkowa", "wartosc_netto": "7,00"}, TEKST,
+                        bez_dowodu=True)
+        self.assertTrue(w.poprawny)
+        self.assertIn("Ciebie", w.komunikat)
+        self.assertFalse(ocen_wiersz({"nazwa": "", "wartosc_netto": "7,00"}, TEKST,
+                                     bez_dowodu=True).poprawny)
+
+
+class TestZapisSkladnikow(unittest.TestCase):
+    def test_zapis_z_faktura_zachowanie_i_czyszczenie(self):
+        with tempfile.TemporaryDirectory() as folder:
+            rejestr = RejestrRachunkow(Path(folder) / "dane")
+            try:
+                pdf = Path(folder) / "demo.pdf"
+                pdf.write_bytes(b"%PDF-1.4\n% syntetyczny\n")
+                dokument_id, _ = rejestr.importuj_pdf(pdf)
+                kategoria = int(rejestr.kategorie()[0]["id"])
+                dane = DaneRachunku(dokument_id=dokument_id, dostawca="Syntetyczna Energia",
+                                    numer="E/77/2026", kwota="246,00", kategoria_id=kategoria,
+                                    data_wystawienia="2026-03-05")
+                skladniki = ocen_skladniki(odpowiedz(), TEKST).skladniki
+                ident = rejestr.zapisz_rachunek(dane, skladniki=skladniki)
+                zapisane = rejestr.skladniki(dokument_id)
+                self.assertEqual([s.nazwa for s in zapisane],
+                                 ["Opłata abonamentowa", "Energia czynna", "Opłata stała"])
+                self.assertEqual(zapisane[1].ilosc, "300")
+                wersja = int(rejestr.rachunek(dokument_id)["wersja_rekordu"])
+                rejestr.zapisz_rachunek(dane, nadpisz_id=ident, expected_version=wersja)
+                self.assertEqual(len(rejestr.skladniki(dokument_id)), 3)  # None = bez zmian
+                wersja = int(rejestr.rachunek(dokument_id)["wersja_rekordu"])
+                rejestr.zapisz_rachunek(dane, nadpisz_id=ident, expected_version=wersja,
+                                        skladniki=[])
+                self.assertEqual(rejestr.skladniki(dokument_id), [])
+            finally:
+                rejestr.zamknij()
+
+
+def pola_modelu():
+    import json
+    wynik = {p: {"wartosc": None, "dowod": None} for p in POLA}
+    wynik["kwota_do_zaplaty"] = {"wartosc": "246,00", "dowod": "Do zapłaty: 246,00 zł"}
+    wynik["waluta"] = {"wartosc": "PLN", "dowod": "Do zapłaty: 246,00 zł"}
+    return {"message": {"content": json.dumps(wynik)}, "prompt_eval_count": 500}
+
+
+class TestEkstrakcjaSkladnikow(unittest.TestCase):
+    def test_drugie_zapytanie_tylko_tekstowe(self):
+        provider = OllamaProvider(timeout=5)
+        import json
+        caps = {"model_info": {"general.architecture": "gemma3"},
+                "capabilities": ["completion", "vision"]}
+        skladniki = {"message": {"content": json.dumps(odpowiedz())}, "prompt_eval_count": 500}
+        with patch("uslugi.analiza_ai_core.przygotuj_obrazy_faktury", return_value=["ZmFrZQ=="]), \
+                patch.object(provider, "_request",
+                             side_effect=[caps, pola_modelu(), caps, skladniki]) as request:
+            wynik = analizuj_przez_ai_core(TEKST, ["Energia"], provider=provider,
+                                           sciezka_pdf=Path("/syntetyczny.pdf"), skladniki=True)
+        drugie = request.call_args_list[3].args[1]
+        self.assertNotIn("images", drugie["messages"][-1])
+        self.assertIn("składników", drugie["messages"][0]["content"])
+        self.assertTrue(wynik.skladniki.wszystkie_poprawne)
+        self.assertTrue(wynik.skladniki.kontrola.zgodna)
+
+    def test_blad_skladnikow_nie_psuje_analizy(self):
+        provider = OllamaProvider(timeout=5)
+
+        def generuj(**kwargs):
+            if kwargs["task_id"].startswith("components:"):
+                raise InvalidResponse("Model zwrócił niepoprawną składnię JSON pól")
+            import json
+            return json.loads(pola_modelu()["message"]["content"])
+
+        with patch.object(provider, "generate_structured", side_effect=generuj):
+            wynik = analizuj_przez_ai_core(TEKST, ["Energia"], provider=provider, skladniki=True)
+        self.assertTrue(wynik.oceny["kwota_do_zaplaty"].poprawne)
+        self.assertIn("JSON", wynik.skladniki.blad)
+        self.assertEqual(wynik.skladniki.wiersze, ())
+
+    def test_bez_flagi_brak_drugiego_zapytania(self):
+        provider = OllamaProvider(timeout=5)
+        import json
+        with patch.object(provider, "generate_structured",
+                          return_value=json.loads(pola_modelu()["message"]["content"])) as gen:
+            wynik = analizuj_przez_ai_core(TEKST, ["Energia"], provider=provider)
+        self.assertEqual(gen.call_count, 1)
+        self.assertIsNone(wynik.skladniki)
+
+
+class TestKartaSkladnikow(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.katalog = tempfile.TemporaryDirectory()
+        root = Path(self.katalog.name)
+        self.prefs = patch.object(ustawienia, "path_settings", return_value=root / "p.json")
+        self.prefs.start()
+        ustawienia.save({"language": "pl", "ollama_model": "gemma3:4b"})
+        pdf = root / "syntetyczna.pdf"
+        writer = QPdfWriter(str(pdf))
+        painter = QPainter(writer)
+        painter.drawText(100, 100, "Syntetyczna faktura")
+        painter.end()
+        self.rejestr = RejestrRachunkow(root / "dane")
+        from gui.okno_glowne import OknoGlowne
+
+        self.okno = OknoGlowne(self.rejestr)
+        self.kreator = self.okno.kreator
+        self.kreator.otworz_pdf(pdf)
+        self.analiza = self.kreator.analiza
+        self.analiza._tekst = TEKST
+
+    def tearDown(self):
+        zamknij_widget(self.okno)
+        self.rejestr.zamknij()
+        self.prefs.stop()
+        self.katalog.cleanup()
+
+    def _wynik(self, netto_trzeci="40,00"):
+        oceny = {p: OcenaPola(None, None, False, "Brak danych — uzupełnij ręcznie") for p in POLA}
+        oceny["dostawca"] = OcenaPola("Syntetyczna Energia sp. z o.o.", "x", True,
+                                      "Format poprawny — zweryfikuj z PDF")
+        oceny["kwota_do_zaplaty"] = OcenaPola("246,00", "Do zapłaty: 246,00 zł", True,
+                                              "Format poprawny — zweryfikuj z PDF")
+        skladniki = ocen_skladniki(odpowiedz(netto_trzeci), TEKST, kwota_do_zaplaty=24600)
+        dok = self.kreator.aktualny_dokument_id
+        with patch("gui.dialog_przypisz_kategorie.DialogPrzypiszKategorie.open"):
+            self.analiza._analiza_gotowa(dok, AnalizaModelu("demo", oceny, "obraz",
+                                                             skladniki=skladniki))
+
+    def test_karta_pokazuje_wiersze_i_zgodna_sume(self):
+        self._wynik()
+        tabela = self.analiza.tabela_skladnikow
+        self.assertEqual(tabela.rowCount(), 3)
+        self.assertEqual(tabela.item(0, 0).text(), "Opłata abonamentowa")
+        self.assertEqual(tabela.item(0, 1).text(), "01.01.2026")
+        self.assertIn("✓", tabela.item(2, 8).text())
+        indeks = self.analiza.zakladki_ai.indexOf(self.analiza.karta_ai_skladniki)
+        self.assertEqual(self.analiza.zakladki_ai.tabText(indeks), "SKŁADNIKI (3)")
+        self.assertIn("zgadza się", self.analiza.info_skladnikow.text())
+
+    def test_blad_w_wierszu_ostrzega_i_blokuje_przeniesienie_skladnikow(self):
+        self._wynik("41,00")
+        indeks = self.analiza.zakladki_ai.indexOf(self.analiza.karta_ai_skladniki)
+        self.assertIn("⚠", self.analiza.zakladki_ai.tabText(indeks))
+        with patch.object(QMessageBox, "information") as info:
+            self.assertEqual(self.analiza._skladniki_do_przeniesienia(), [])
+        info.assert_called_once()
+
+    def test_poprawka_uzytkownika_i_zapis_z_faktura(self):
+        self._wynik("41,00")
+        tabela = self.analiza.tabela_skladnikow
+        tabela.item(2, 7).setText("40,00")  # użytkownik poprawia wiersz
+        self.assertIn("Ciebie", tabela.item(2, 8).text())
+        self.assertTrue(self.analiza._skladniki_analiza.kontrola.zgodna)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            self.analiza.btn_przenies.click()
+        formularz = self.kreator.formularz
+        self.assertEqual(len(formularz.skladniki), 3)
+        self.assertIn("Energia czynna", formularz.podsumowanie_wartosci["skladniki"].text())
+        formularz.ed_wystawiono.setText("05.03.2026")
+        formularz.ed_kwota.setText("246,00")
+        formularz.wybor_kategoria.setCurrentIndex(1)
+        self.kreator._zapisz_rachunek()
+        dok = self.kreator.aktualny_dokument_id
+        self.assertEqual([s.netto_grosze for s in self.rejestr.skladniki(dok)], [1000, 15000, 4000])
+
+    def test_dodanie_i_usuniecie_wiersza(self):
+        self._wynik()
+        self.analiza._dodaj_skladnik()
+        tabela = self.analiza.tabela_skladnikow
+        self.assertEqual(tabela.rowCount(), 4)
+        self.assertIn("⚠", tabela.item(3, 8).text())  # pusty wiersz: brak nazwy
+        tabela.setCurrentCell(3, 0)
+        self.analiza._usun_skladnik()
+        self.assertEqual(tabela.rowCount(), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

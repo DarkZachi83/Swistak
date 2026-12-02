@@ -337,7 +337,7 @@ class TestAgentPanel(unittest.TestCase):
                     win = OknoGlowne(rejestr)
                     # Odczyt PDF jest kartą TEKST Analizy AI, nie osobnym etapem.
                     self.assertEqual(win.kreator.nawigacja.count(), 4)
-                    self.assertEqual(win.kreator.analiza.zakladki_ai.count(), 3)
+                    self.assertEqual(win.kreator.analiza.zakladki_ai.count(), 4)
                     self.assertEqual(win.kreator.analiza.btn_panel_agenta.objectName(),
                                      "panelAgentaWAnalizie")
                     self.assertEqual(win.monitor.status_key, "agent.state.waiting")

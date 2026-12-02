@@ -66,6 +66,8 @@ class KreatorFaktury(QScrollArea):
         self._zakres_w_toku: str | None = None
         # Analiza czekająca na zakończenie odczytu: None, "pelna", "zaznaczenie".
         self._po_odczycie: str | None = None
+        # Składniki zatwierdzone w analizie do zapisu z fakturą (None: bez zmian).
+        self._skladniki_do_zapisu: list | None = None
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setWidgetResizable(True)
         tresc_kreatora = QWidget()
@@ -195,6 +197,7 @@ class KreatorFaktury(QScrollArea):
         self.analiza.stan_pracy_zmieniony.connect(self._aktualizuj_dostepnosc)
         self.analiza.limit_kontekstu.connect(self._pokaz_limit_kontekstu)
         self.analiza.sugestie_zatwierdzone.connect(self._zastosuj_sugestie)
+        self.analiza.skladniki_zatwierdzone.connect(self._zastosuj_skladniki)
         self.analiza.wzorzec_odswiezony.connect(self._aktualizuj_tekst_propozycji)
         self.analiza.status_zmieniony.connect(self.status_zmieniony)
         self.nawigacja.currentRowChanged.connect(self.karty.setCurrentIndex)
@@ -327,6 +330,11 @@ class KreatorFaktury(QScrollArea):
     @Slot()
     def _pokaz_edycje(self) -> None:
         self.karty.setCurrentWidget(self.formularz.edycja)
+
+    @Slot(object)
+    def _zastosuj_skladniki(self, skladniki: list) -> None:
+        self._skladniki_do_zapisu = list(skladniki)
+        self.formularz.ustaw_skladniki(skladniki)
 
     @Slot(dict)
     def _zastosuj_sugestie(self, sugestie: dict[str, str]) -> None:
@@ -537,6 +545,8 @@ class KreatorFaktury(QScrollArea):
         self.aktualny_dokument_id = dokument_id
         zapis = self.rejestr.rachunek(dokument_id)
         self.formularz.wczytaj_dokument(dokument["nazwa_zrodlowa"], zapis)
+        self._skladniki_do_zapisu = None
+        self.formularz.ustaw_skladniki(self.rejestr.skladniki(dokument_id))
         self._zapisany_formularz = self.formularz.stan()
         self._aktualizuj_dostepnosc()
         self.karty.setCurrentIndex(
@@ -652,10 +662,13 @@ class KreatorFaktury(QScrollArea):
                 uwagi=formularz.uwagi,
                 data_oplacenia=data_oplacenia,
             )
-            zapisany_id = zapisz_z_potwierdzeniem(self.window(), self.rejestr, dane)
+            zapisany_id = zapisz_z_potwierdzeniem(
+                self.window(), self.rejestr, dane, skladniki=self._skladniki_do_zapisu,
+            )
             if zapisany_id is None:
                 self._status("invoice.overwrite_cancelled")
                 return
+            self._skladniki_do_zapisu = None
             self.formularz.wczytaj_platnosc(self.rejestr.rachunek(self.aktualny_dokument_id))
             self._zapisany_formularz = self.formularz.stan()
             self.faktura_zapisana.emit(zapisany_id)

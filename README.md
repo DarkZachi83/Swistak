@@ -107,6 +107,14 @@ cichu i nie wysyła faktur do chmury. Obrazy powstają tymczasowo w pamięci
 operacyjnej. Limit czasu analizy (60–1800 s, domyślnie 300 s) ustawisz
 w **Ustawieniach**.
 
+### Składniki faktury
+
+Faktury rozliczeniowe (gaz, prąd) mają tabelę opłat: paliwo lub energię,
+abonament, opłaty dystrybucyjne. Analiza AI odczytuje je w karcie
+**SKŁADNIKI**, sprawdza każdy wiersz z tekstem dokumentu i porównuje sumę
+z „Razem” faktury. Składniki zapisują się razem z fakturą.
+[Szczegóły](docs/SKLADNIKI_FAKTURY.md).
+
 ### OCR lokalnym modelem
 
 W **Ustawieniach → Odczyt OCR i analiza AI** wybierz silnik OCR dla stron

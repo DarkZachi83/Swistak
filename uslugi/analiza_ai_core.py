@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 from ai_core.errors import (
-    ExtractionContextExceeded, ModelUnavailable, ModelWithoutVision,
+    AICoreError, ExtractionContextExceeded, ModelUnavailable, ModelWithoutVision,
     TaskCancelled, VisionRejected,
 )
 from ai_core.ollama import OllamaProvider
@@ -36,6 +36,7 @@ def analizuj_przez_ai_core(
     podlacz_provider: Callable[[OllamaProvider, str], None] | None = None,
     provider: OllamaProvider | None = None,
     sciezka_pdf: str | Path | None = None,
+    skladniki: bool = False,
 ) -> AnalizaModelu:
     """Ekstrakcja przez wymienny interfejs AI Core, bez Tool Gateway.
 
@@ -166,9 +167,43 @@ def analizuj_przez_ai_core(
                 )
         if przerwij is not None and przerwij.is_set():
             raise TaskCancelled("Anulowano analizę")
+        wynik_skladnikow = None
+        if skladniki and tekst.strip():
+            # Osobny krok: tabela składników z dokładnego tekstu (bez obrazów).
+            from uslugi.analiza_skladnikow import (
+                AnalizaSkladnikow, ocen_skladniki, przygotuj_zapytanie_skladnikow,
+            )
+            from uslugi.rachunki import kwota_na_grosze
+
+            if postep is not None:
+                postep("skladniki")
+            kwota = scores["kwota_do_zaplaty"]
+            kwota_grosze = kwota_na_grosze(kwota.wartosc) if kwota.poprawne else None
+            zapytanie = przygotuj_zapytanie_skladnikow(tekst, binding.model_id)
+            task_id = "components:" + uuid.uuid4().hex
+            stan["provider"], stan["task_id"] = active_provider, task_id
+            if podlacz_provider is not None:
+                podlacz_provider(active_provider, task_id)
+            if przerwij is not None and przerwij.is_set():
+                raise TaskCancelled("Anulowano analizę")
+            try:
+                odpowiedz = active_provider.generate_structured(
+                    task_id=task_id, model_id=binding.model_id,
+                    messages=zapytanie["messages"], schema=zapytanie["format"],
+                    timeout=timeout,
+                )
+                wynik_skladnikow = ocen_skladniki(odpowiedz, tekst, kwota_do_zaplaty=kwota_grosze)
+            except TaskCancelled:
+                raise
+            except AICoreError as blad:
+                # Pola główne są gotowe — brak składników nie psuje analizy.
+                wynik_skladnikow = AnalizaSkladnikow(blad=str(blad))
+            if przerwij is not None and przerwij.is_set():
+                raise TaskCancelled("Anulowano analizę")
         zrodlo = "obraz" if tryb_wizji else ("tekst_awaryjny" if awaryjnie else "tekst")
         return AnalizaModelu(binding.model_id, scores, zrodlo,
-                             powod_awaryjny=powod if awaryjnie else "")
+                             powod_awaryjny=powod if awaryjnie else "",
+                             skladniki=wynik_skladnikow)
     finally:
         if podlacz_provider is not None:
             podlacz_provider(stan["provider"], "")

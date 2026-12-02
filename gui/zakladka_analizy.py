@@ -44,6 +44,7 @@ class ZakladkaAnalizy(QWidget):
     otworz_ustawienia = Signal()
     # Analiza wymaga odczytu tekstu (OCR): kreator czyta PDF i ponawia analizę.
     odczyt_potrzebny = Signal()
+    skladniki_zatwierdzone = Signal(object)  # lista Skladnik do zapisu z fakturą
     analiza_zaznaczenia_zadana = Signal()
     qr_zadany = Signal()
 
@@ -265,7 +266,9 @@ class ZakladkaAnalizy(QWidget):
         self.btn_panel_agenta.clicked.connect(self.pokaz_agenta)
         agent_uklad.addWidget(self.btn_panel_agenta)
 
+        self.karta_ai_skladniki = self._zbuduj_skladniki()
         self.zakladki_ai.addTab(self.karta_ai_dane, "")
+        self.zakladki_ai.addTab(self.karta_ai_skladniki, "")
         self.zakladki_ai.addTab(self.karta_ai_agent, "")
         self._message("ai.start")
         self._poradnik_pokazany: set[str] = set()  # modele, dla których był poradnik
@@ -315,9 +318,12 @@ class ZakladkaAnalizy(QWidget):
 
     def przetlumacz(self) -> None:
         self.zakladki_ai.setTabText(0, t("ai.tab_data"))
-        self.zakladki_ai.setTabText(1, t("ai.tab_agent"))
-        if self.zakladki_ai.count() > 2:
-            self.zakladki_ai.setTabText(2, t("ai.tab_text"))
+        self.zakladki_ai.setTabText(
+            self.zakladki_ai.indexOf(self.karta_ai_agent), t("ai.tab_agent"))
+        if getattr(self, "karta_ai_tekst", None) is not None:
+            self.zakladki_ai.setTabText(
+                self.zakladki_ai.indexOf(self.karta_ai_tekst), t("ai.tab_text"))
+        self._przetlumacz_skladniki()
         self.btn_analizuj_zaznaczenie.setText(t("button.analyze_selection"))
         self.btn_analizuj_zaznaczenie.setToolTip(t("button.analyze_selection_tip"))
         self.btn_qr.setText(t("qr.read"))
@@ -413,7 +419,7 @@ class ZakladkaAnalizy(QWidget):
                 dokument_id != self._dokument_id or
                 self._zadanie_ai.przerwij.is_set()):
             return
-        if etap in ("prepare", "ollama", "validate"):
+        if etap in ("prepare", "ollama", "validate", "skladniki"):
             self._message("ai.progress." + etap,
                           model=self._zadanie_ai.model)
 
@@ -433,6 +439,7 @@ class ZakladkaAnalizy(QWidget):
         self._message(klucz)
 
     def wyczysc_wynik(self) -> None:
+        self._pokaz_skladniki(None)
         self._koniec_postepu_ai(False)
         self._analiza = None
         self._analiza_dokument_id = None
@@ -660,6 +667,7 @@ class ZakladkaAnalizy(QWidget):
             model=wynik.model, count=ile, total=len(POLA),
         )
         self._ustaw_wybor_kategorii()
+        self._pokaz_skladniki(wynik.skladniki)
         self.zakladki_ai.setCurrentIndex(0)
         self.stan_pracy_zmieniony.emit()
         if not self._analiza.oceny["kategoria_sugerowana"].poprawne:
@@ -694,6 +702,220 @@ class ZakladkaAnalizy(QWidget):
         elif okno.akcja == "dodaj":
             self.wybor_kategorii.emit()
         okno.deleteLater()
+
+    # --- składniki faktury ---------------------------------------------
+    _KOLUMNY_SKLADNIKOW = ("nazwa", "okres_od", "okres_do", "ilosc", "jednostka",
+                           "cena_netto", "stawka_vat", "wartosc_netto")
+
+    def _zbuduj_skladniki(self) -> QWidget:
+        from PySide6.QtWidgets import QWidget as _W
+
+        karta = _W()
+        uklad = QVBoxLayout(karta)
+        uklad.setContentsMargins(6, 8, 6, 6)
+        uklad.setSpacing(6)
+        self._skladniki_analiza = None
+        self._wiersze_skladnikow: list = []
+        self._edytowane_skladniki: list[bool] = []
+        self._aktualizuje_skladniki = False
+        tabela = QTableWidget(0, len(self._KOLUMNY_SKLADNIKOW) + 1)
+        tabela.setObjectName("tabelaSkladnikow")
+        tabela.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
+                               | QAbstractItemView.EditTrigger.EditKeyPressed)
+        tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        tabela.setWordWrap(True)
+        tabela.setAlternatingRowColors(True)
+        tabela.verticalHeader().setVisible(False)
+        tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        tabela.itemChanged.connect(self._edytowano_skladnik)
+        self.tabela_skladnikow = tabela
+        uklad.addWidget(tabela, 1)
+        self.info_skladnikow = QLabel()
+        self.info_skladnikow.setObjectName("podpowiedz")
+        self.info_skladnikow.setWordWrap(True)
+        uklad.addWidget(self.info_skladnikow)
+        akcje = Siatka(2)
+        self.btn_dodaj_skladnik = QPushButton()
+        self.btn_dodaj_skladnik.clicked.connect(self._dodaj_skladnik)
+        akcje.dodaj(self.btn_dodaj_skladnik)
+        self.btn_usun_skladnik = QPushButton()
+        self.btn_usun_skladnik.clicked.connect(self._usun_skladnik)
+        akcje.dodaj(self.btn_usun_skladnik)
+        uklad.addWidget(akcje)
+        return karta
+
+    def _przetlumacz_skladniki(self) -> None:
+        self.tabela_skladnikow.setHorizontalHeaderLabels([
+            t("components.col.name"), t("components.col.from"), t("components.col.to"),
+            t("components.col.qty"), t("components.col.unit"), t("components.col.price"),
+            t("components.col.vat"), t("components.col.net"), t("ai.table.verdict"),
+        ])
+        self.btn_dodaj_skladnik.setText(t("components.add"))
+        self.btn_usun_skladnik.setText(t("components.remove"))
+        self._odswiez_opis_skladnikow()
+
+    def _kwota_faktury_grosze(self) -> int | None:
+        from uslugi.rachunki import kwota_na_grosze
+
+        if self._analiza is None:
+            return None
+        kwota = self._analiza.oceny.get("kwota_do_zaplaty")
+        try:
+            return kwota_na_grosze(kwota.wartosc) if kwota and kwota.poprawne else None
+        except ValueError:
+            return None
+
+    def _pokaz_skladniki(self, analiza) -> None:
+        """Wypełnij kartę SKŁADNIKI wynikiem modelu (albo wyczyść)."""
+        self._skladniki_analiza = analiza
+        self._wiersze_skladnikow = list(analiza.wiersze) if analiza is not None else []
+        self._edytowane_skladniki = [False] * len(self._wiersze_skladnikow)
+        self._aktualizuje_skladniki = True
+        try:
+            self.tabela_skladnikow.setRowCount(0)
+            for wiersz in self._wiersze_skladnikow:
+                self._dodaj_wiersz_tabeli(wiersz.wartosci)
+        finally:
+            self._aktualizuje_skladniki = False
+        self._przelicz_skladniki(odswiez_wiersze=False)
+
+    def _dodaj_wiersz_tabeli(self, wartosci: dict) -> None:
+        r = self.tabela_skladnikow.rowCount()
+        self.tabela_skladnikow.insertRow(r)
+        for c, pole in enumerate(self._KOLUMNY_SKLADNIKOW):
+            tekst = wartosci.get(pole) or ""
+            if pole in ("okres_od", "okres_do"):
+                tekst = data_na_ekran(tekst)
+            element = QTableWidgetItem(tekst)
+            element.setToolTip(wartosci.get("dowod") or tekst)
+            self.tabela_skladnikow.setItem(r, c, element)
+        self.tabela_skladnikow.setItem(
+            r, len(self._KOLUMNY_SKLADNIKOW), self._element_tabeli_ai(""))
+
+    def _wartosci_wiersza(self, r: int) -> dict:
+        wartosci = {}
+        for c, pole in enumerate(self._KOLUMNY_SKLADNIKOW):
+            element = self.tabela_skladnikow.item(r, c)
+            wartosci[pole] = element.text().strip() if element is not None else ""
+        return wartosci
+
+    @Slot(QTableWidgetItem)
+    def _edytowano_skladnik(self, element: QTableWidgetItem) -> None:
+        if self._aktualizuje_skladniki or element.column() >= len(self._KOLUMNY_SKLADNIKOW):
+            return
+        if 0 <= element.row() < len(self._edytowane_skladniki):
+            self._edytowane_skladniki[element.row()] = True
+        self._przelicz_skladniki()
+
+    def _dodaj_skladnik(self) -> None:
+        self._aktualizuje_skladniki = True
+        try:
+            self._dodaj_wiersz_tabeli({})
+        finally:
+            self._aktualizuje_skladniki = False
+        self._wiersze_skladnikow.append(None)
+        self._edytowane_skladniki.append(True)
+        self._przelicz_skladniki()
+
+    def _usun_skladnik(self) -> None:
+        r = self.tabela_skladnikow.currentRow()
+        if not 0 <= r < self.tabela_skladnikow.rowCount():
+            return
+        self.tabela_skladnikow.removeRow(r)
+        del self._wiersze_skladnikow[r]
+        del self._edytowane_skladniki[r]
+        self._przelicz_skladniki()
+
+    def _przelicz_skladniki(self, odswiez_wiersze: bool = True) -> None:
+        """Ponowna ocena: wiersze z modelu — z dowodem, Twoje zmiany — sam format."""
+        from uslugi.analiza_skladnikow import ocen_wiersz, przelicz
+
+        if odswiez_wiersze:
+            for r in range(self.tabela_skladnikow.rowCount()):
+                if self._edytowane_skladniki[r] or self._wiersze_skladnikow[r] is None:
+                    self._wiersze_skladnikow[r] = ocen_wiersz(
+                        self._wartosci_wiersza(r), self._tekst, bez_dowodu=True)
+        analiza = self._skladniki_analiza
+        if self._wiersze_skladnikow or analiza is not None:
+            self._skladniki_analiza = przelicz(
+                tuple(self._wiersze_skladnikow),
+                razem_netto=analiza.razem_netto if analiza else None,
+                razem_vat=analiza.razem_vat if analiza else None,
+                razem_brutto=analiza.razem_brutto if analiza else None,
+                kwota_do_zaplaty=self._kwota_faktury_grosze(),
+                blad=analiza.blad if analiza else "",
+            )
+        self._aktualizuje_skladniki = True
+        try:
+            for r, wiersz in enumerate(self._wiersze_skladnikow):
+                znak = "✓ " if wiersz.poprawny else "⚠ "
+                komunikat = self._komunikat_skladnika(wiersz.komunikat)
+                self.tabela_skladnikow.setItem(
+                    r, len(self._KOLUMNY_SKLADNIKOW), self._element_tabeli_ai(znak + komunikat))
+        finally:
+            self._aktualizuje_skladniki = False
+        self.tabela_skladnikow.resizeRowsToContents()
+        self._odswiez_opis_skladnikow()
+
+    _KOMUNIKATY_SKLADNIKOW = {
+        "Zgodne — sprawdź": "components.ok",
+        "Wpisane przez Ciebie — sprawdź": "components.user",
+        "Wiersza nie ma w tekście dokumentu": "components.no_evidence",
+        "Wartość netto niezgodna z wierszem": "components.net_mismatch",
+        "Liczba niezgodna z wierszem": "components.number_mismatch",
+        "Data niezgodna z wierszem": "components.date_mismatch",
+    }
+
+    def _komunikat_skladnika(self, komunikat: str) -> str:
+        klucz = self._KOMUNIKATY_SKLADNIKOW.get(komunikat)
+        return t(klucz) if klucz else komunikat
+
+    def _odswiez_opis_skladnikow(self) -> None:
+        from uslugi.skladniki import kwota_ze_znakiem_tekst
+
+        analiza = self._skladniki_analiza
+        indeks = self.zakladki_ai.indexOf(self.karta_ai_skladniki)
+        wiersze = self._wiersze_skladnikow
+        problem = bool(wiersze) and (
+            not all(w.poprawny for w in wiersze)
+            or (analiza is not None and analiza.kontrola is not None
+                and analiza.kontrola.zgodna is False))
+        tytul = t("components.tab")
+        if wiersze:
+            tytul += f" ({len(wiersze)})" + (" ⚠" if problem else "")
+        if indeks >= 0:
+            self.zakladki_ai.setTabText(indeks, tytul)
+        if analiza is None and not wiersze:
+            self.info_skladnikow.setText(t("components.none_yet"))
+        elif analiza is not None and analiza.blad and not wiersze:
+            self.info_skladnikow.setText(t("components.error", error=analiza.blad))
+        elif not wiersze:
+            self.info_skladnikow.setText(t("components.empty"))
+        else:
+            opis = [t("components.sum", sum=kwota_ze_znakiem_tekst(
+                sum(w.skladnik.netto_grosze for w in wiersze if w.skladnik)))]
+            kontrola = analiza.kontrola if analiza is not None else None
+            if kontrola is not None and kontrola.zgodna:
+                opis.append("✓ " + t("components.sum_ok"))
+            if kontrola is not None:
+                opis += ["⚠ " + uwaga for uwaga in kontrola.uwagi]
+            if kontrola is None or kontrola.zgodna is None:
+                opis.append(t("components.no_total"))
+            self.info_skladnikow.setText("\n".join(opis))
+        self.btn_usun_skladnik.setEnabled(bool(wiersze))
+        self.btn_dodaj_skladnik.setEnabled(self._analiza is not None)
+
+    def _skladniki_do_przeniesienia(self) -> list:
+        """Składniki trafiają do faktury tylko, gdy wszystkie wiersze są poprawne."""
+        wiersze = self._wiersze_skladnikow
+        if not wiersze:
+            return []
+        if not all(w.poprawny and w.skladnik is not None for w in wiersze):
+            QMessageBox.information(self.window(), t("components.tab"),
+                                    t("components.not_transferred"))
+            return []
+        return [w.skladnik for w in wiersze]
 
     # --- kategoria wybierana przez użytkownika -------------------------
     _DODAJ_KATEGORIE = "__dodaj__"
@@ -846,6 +1068,9 @@ class ZakladkaAnalizy(QWidget):
         self._analiza = None  # nie pozwól ponownie użyć nieaktualnej propozycji
         self._pola_potwierdzone_recznie.clear()
         self._aktualizuj_ai()
+        skladniki = self._skladniki_do_przeniesienia()
+        if skladniki:
+            self.skladniki_zatwierdzone.emit(skladniki)
         self.sugestie_zatwierdzone.emit(sugestie)
 
     def wprowadz_kategorie(self, nazwa: str) -> None:

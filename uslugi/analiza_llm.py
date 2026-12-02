@@ -358,6 +358,8 @@ class AnalizaModelu:
     # Przy "tekst_awaryjny": "brak_wizji" (model tekstowy), "odrzucone"
     # (Ollama odrzuciła obrazy / zerwała połączenie) lub "kontekst".
     powod_awaryjny: str = ""
+    # Składniki faktury (uslugi.analiza_skladnikow.AnalizaSkladnikow) lub None.
+    skladniki: Any = None
 
     @property
     def z_obrazu(self) -> bool:
@@ -555,6 +557,9 @@ def przygotuj_zapytanie(
         "okres_od i okres_do to okres rozliczeniowy usługi: szukaj przy „Okres "
         "rozliczeniowy”, „za okres”, „od … do …”, także w tabeli rozliczenia na "
         "kolejnych stronach. Data sprzedaży ani wystawienia NIE jest granicą okresu. "
+        "Gdy faktura podaje okres opłat stałych (np. abonamentu) w pełnych miesiącach "
+        "oraz osobny okres między odczytami licznika, jako okres faktury podaj pełne "
+        "miesiące opłat stałych. "
         "Dla okresu rozliczeniowego zapisanego jako MM/RRRR użyj pierwszego dnia "
         "miesiąca w okres_od i ostatniego dnia TEGO SAMEGO miesiąca w okres_do; "
         "np. 11/2026 oznacza 2026-11-01 do 2026-11-30, nigdy do 2026-12-31. "
