@@ -69,3 +69,39 @@ znaleziony tylko na nich ma komunikat „Potwierdzone tylko przez OCR modelu AI�
 bez prawdziwej Ollamy. Do odbioru lokalnego pozostaje test z prawdziwą
 Ollamą: `gemma3:4b` (vision) i dowolny model tekstowy, skan bez warstwy
 tekstowej, z Tesseractem i bez niego.
+
+## Modele bez obsługi obrazów i poradnik dla początkujących (02.12.2026, część 2)
+
+**Zgłoszenie z odbioru:** przy `qwen3:8b`, modelu wyłącznie tekstowym, Świstak
+wysyłał obrazy faktury, a Ollama zrywała połączenie („Połączenie z Ollamą
+zostało przerwane podczas analizy obrazu”).
+
+**Poprawki:**
+
+- `vision_support()` (`ai_core/ollama.py`) rozpoznaje model jako tekstowy,
+  gdy `/api/show` podaje listę możliwości bez `vision`, a model nie należy
+  do znanej rodziny obrazowej. Gemma3 4b+ i `*-vl` nadal dostają obrazy na
+  starszych wersjach Ollamy. Małe `gemma3:1b` i `gemma3:270m` są tekstowe.
+- `ModelWithoutVision` jest zgłaszany **przed** wysłaniem obrazów.
+  Analiza z odczytem przechodzi na tekst (`powod_awaryjny="brak_wizji"`),
+  a bez odczytu pokazuje poradnik.
+- Zerwane połączenie przy żądaniu z obrazami to `VisionRejected`, więc
+  analiza przechodzi na tekst, jeśli jest odczyt.
+- `think: false` dla modeli z możliwością `thinking` (gpt-oss: `"low"`).
+  Rozumowanie nie zużywa już limitu odpowiedzi przed JSON-em.
+
+**Poradnik** (`gui/dialog_brak_wizji.py`, `uslugi/modele_wizji.py`):
+
+- najpierw modele już zainstalowane, które widzą obrazy: przycisk
+  „Użyj tego modelu” zapisuje wybór i ponawia analizę lub odczyt;
+- potem zalecane modele z pliku danych `uslugi/modele_wizji.json`,
+  dopasowane do pamięci RAM komputera, z przyciskiem „Kopiuj polecenie”
+  (`ollama pull …`) i prostą instrukcją;
+- modele chmurowe Ollamy (`*-cloud`) są pomijane, bo faktura opuściłaby komputer;
+- w Ustawieniach przy modelu (i modelu OCR) pojawia się znacznik
+  „widzi obrazy” / „rozumie tylko tekst” oraz przycisk „Jakie modele wybrać?”.
+
+Aktualizacja listy modeli: edytuj `uslugi/modele_wizji.json`, bez zmian w kodzie.
+Plik jest dołączany do paczki źródłowej i binarnej.
+
+Testy: `testy/test_poradnik_wizji.py` (17).

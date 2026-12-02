@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Callable
 
 from ai_core.errors import (
-    ExtractionContextExceeded, ModelUnavailable, TaskCancelled, VisionRejected,
+    ExtractionContextExceeded, ModelUnavailable, ModelWithoutVision,
+    TaskCancelled, VisionRejected,
 )
 from ai_core.ollama import OllamaProvider
 from ai_core.router import ModelBinding, ModelRouter
@@ -74,6 +75,7 @@ def analizuj_przez_ai_core(
         if tryb == "obraz" else []
     )
     awaryjnie = False
+    powod = ""
     stan = {"provider": active_provider, "task_id": ""}
 
     def uruchom(provider, model_id: str, tryb_zapytania: str) -> dict:
@@ -98,7 +100,7 @@ def analizuj_przez_ai_core(
         )
 
     def analizuj(provider, model_id: str) -> dict:
-        nonlocal tryb, obrazy, awaryjnie
+        nonlocal tryb, obrazy, awaryjnie, powod
         if tryb == "obraz":
             try:
                 return uruchom(provider, model_id, "obraz")
@@ -113,12 +115,17 @@ def analizuj_przez_ai_core(
                 except ExtractionContextExceeded:
                     if not tekst.strip():
                         raise
+                    powod = "kontekst"
             except VisionRejected as blad:
+                bez_wizji = isinstance(blad, ModelWithoutVision)
                 if not tekst.strip():
+                    if bez_wizji:
+                        raise
                     raise VisionRejected(
                         f"{blad} Model tekstowy może przeanalizować fakturę po "
                         "odczycie tekstu: użyj „Odczytaj cały PDF” i ponów analizę."
                     ) from blad
+                powod = "brak_wizji" if bez_wizji else "odrzucone"
             if przerwij is not None and przerwij.is_set():
                 raise TaskCancelled("Anulowano analizę")
             tryb, awaryjnie = "tekst", True
@@ -160,7 +167,8 @@ def analizuj_przez_ai_core(
         if przerwij is not None and przerwij.is_set():
             raise TaskCancelled("Anulowano analizę")
         zrodlo = "obraz" if tryb_wizji else ("tekst_awaryjny" if awaryjnie else "tekst")
-        return AnalizaModelu(binding.model_id, scores, zrodlo)
+        return AnalizaModelu(binding.model_id, scores, zrodlo,
+                             powod_awaryjny=powod if awaryjnie else "")
     finally:
         if podlacz_provider is not None:
             podlacz_provider(stan["provider"], "")

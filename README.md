@@ -118,6 +118,12 @@ bez warstwy tekstowej:
 | **Tylko Tesseract** | Dotychczasowe zachowanie |
 | **Tylko lokalny model** | Model Ollamy z obsługą obrazów (np. `gemma3:4b`) przepisuje strony |
 
+Gdy wybrany model rozumie tylko tekst (np. `qwen3:8b`), Świstak nie wysyła
+mu obrazów i otwiera poradnik **„Wybrany model nie widzi obrazów faktury”**.
+Poradnik proponuje model już zainstalowany albo gotowe polecenie instalacji
+dopasowane do pamięci komputera. W Ustawieniach przy nazwie modelu widać,
+czy „widzi obrazy”.
+
 Strony przepisane przez model są oznaczone **OCR modelu AI**. Dowód
 potwierdzony wyłącznie takim odczytem dostaje osobne ostrzeżenie, bo
 nie jest to niezależna kontrola. Szczegóły: [OCR lokalnym modelem](docs/OCR_MODEL_LOKALNY.md).

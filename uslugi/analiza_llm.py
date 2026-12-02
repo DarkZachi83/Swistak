@@ -234,6 +234,9 @@ class AnalizaModelu:
     # "obraz" — obrazy stron (+ pomocniczy OCR), "tekst" — sam tekst,
     # "tekst_awaryjny" — model odrzucił obrazy, użyto tekstu odczytu.
     zrodlo: str = "tekst"
+    # Przy "tekst_awaryjny": "brak_wizji" (model tekstowy), "odrzucone"
+    # (Ollama odrzuciła obrazy / zerwała połączenie) lub "kontekst".
+    powod_awaryjny: str = ""
 
     @property
     def z_obrazu(self) -> bool:

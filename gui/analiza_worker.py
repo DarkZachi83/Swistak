@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
-from ai_core.errors import ExtractionContextExceeded
+from ai_core.errors import ExtractionContextExceeded, ModelWithoutVision
 from uslugi.analiza_ai_core import analizuj_przez_ai_core
 
 
@@ -17,6 +17,8 @@ class SygnalyAnalizy(QObject):
     gotowe = Signal(int, object)  # dokument_id, AnalizaModelu
     blad = Signal(int, str)
     anulowano = Signal(int)
+    # dokument_id, model bez wizji, zainstalowane modele z wizją, zablokowano
+    brak_wizji = Signal(int, str, object, bool)
 
 
 class ZadanieAnalizy(QRunnable):
@@ -71,6 +73,13 @@ class ZadanieAnalizy(QRunnable):
                 **({"sciezka_pdf": self.sciezka_pdf} if self.sciezka_pdf is not None else {}),
                 **({"timeout": self.limit_czasu} if self.limit_czasu else {}),
             )
+        except ModelWithoutVision as blad:
+            if self.przerwij.is_set():
+                self.sygnaly.anulowano.emit(self.dokument_id)
+            else:
+                self.sygnaly.brak_wizji.emit(
+                    self.dokument_id, blad.model_id, self._zainstalowane_z_wizja(), True,
+                )
         except Exception as blad:
             if self.przerwij.is_set():
                 self.sygnaly.anulowano.emit(self.dokument_id)
@@ -82,3 +91,17 @@ class ZadanieAnalizy(QRunnable):
                 self.sygnaly.anulowano.emit(self.dokument_id)
             else:
                 self.sygnaly.gotowe.emit(self.dokument_id, wynik)
+                if getattr(wynik, "powod_awaryjny", "") == "brak_wizji":
+                    self.sygnaly.brak_wizji.emit(
+                        self.dokument_id, getattr(wynik, "model", ""),
+                        self._zainstalowane_z_wizja(), False,
+                    )
+
+    @staticmethod
+    def _zainstalowane_z_wizja() -> list[str]:
+        from uslugi.modele_wizji import zainstalowane_z_wizja
+
+        try:
+            return zainstalowane_z_wizja()
+        except Exception:  # noqa: BLE001 - poradnik działa także bez listy
+            return []

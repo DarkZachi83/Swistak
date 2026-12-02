@@ -11,9 +11,12 @@ import threading
 import uuid
 from pathlib import Path
 
-from ai_core.errors import AICoreError, ExtractionContextExceeded, TaskCancelled
+from ai_core.errors import (
+    AICoreError, ExtractionContextExceeded, ModelWithoutVision, TaskCancelled,
+)
 from ai_core.ollama import OllamaProvider
 from uslugi.geometria import Zaznaczenie
+from uslugi.odczyt_pdf import BladOdczytu
 from uslugi.wizja_pdf import obraz_do_ocr
 
 DOMYSLNY_LIMIT_CZASU_STRONY = 240
@@ -31,8 +34,19 @@ INSTRUKCJA_OCR = (
 )
 
 
-class BladOcrModelu(RuntimeError):
+class BladOcrModelu(BladOdczytu):
     """Model lokalny nie przepisał strony; komunikat bez treści dokumentu."""
+
+
+class BrakWizjiOCR(BladOcrModelu):
+    """Model wybrany do OCR rozumie tylko tekst — GUI pokazuje poradnik."""
+
+    def __init__(self, model_id: str):
+        super().__init__(
+            f"Model „{model_id}” rozumie tylko tekst i nie odczyta skanu. "
+            "Wybierz model, który obsługuje obrazy."
+        )
+        self.model_id = model_id
 
 
 class OcrModelem:
@@ -87,6 +101,8 @@ class OcrModelem:
             )
         except TaskCancelled:
             raise
+        except ModelWithoutVision as blad:
+            raise BrakWizjiOCR(self.model) from blad
         except ExtractionContextExceeded as blad:
             raise BladOcrModelu(
                 "Obraz strony nie mieści się w kontekście modelu OCR. "

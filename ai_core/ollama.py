@@ -12,6 +12,7 @@ import errno
 import io
 import json
 import math
+import re
 import socket
 import threading
 import time
@@ -24,7 +25,8 @@ from .contracts import analysis_schema, sanitize_result, validate
 from .gateway import ToolSession
 from .errors import (
     ExtractionContextExceeded, InvalidResponse, ModelUnavailable,
-    TaskCancelled, TaskTimeout, ToolGatewayPending, VisionRejected,
+    ModelWithoutVision, TaskCancelled, TaskTimeout, ToolGatewayPending,
+    VisionRejected,
 )
 from .provider import StreamEvent
 
@@ -70,6 +72,52 @@ def estimate_image_tokens(image_b64: str, architecture: str | None = None) -> in
             return DEFAULT_IMAGE_TOKENS * 2
         return math.ceil(size[0] / 28) * math.ceil(size[1] / 28) + 32
     return DEFAULT_IMAGE_TOKENS
+
+
+# Rodziny, które obsługują obrazy, choć starsze wersje /api/show tego nie
+# zgłaszają. Małe gemma3 (1b, 270m) są wyłącznie tekstowe.
+_VISION_ARCHITECTURES = re.compile(
+    r"^(gemma3|gemma4|qwen2vl|qwen25vl|qwen3vl|qwen3vlmoe|mllama|llava|llama4|"
+    r"mistral3|minicpmv|clip)$"
+)
+_VISION_NAMES = re.compile(
+    r"(gemma3(?!.*:(1b|270m))|gemma4|-vl\b|vl:|llava|vision|minicpm-v|moondream)"
+)
+
+
+def vision_support(capabilities: dict[str, Any] | None, model_id: str) -> bool | None:
+    """Czy model przyjmie obrazy: True / False / None (nie wiadomo).
+
+    False tylko wtedy, gdy Ollama jawnie podała listę możliwości bez
+    „vision”, a model nie należy do znanej rodziny obrazowej.
+    """
+    info = capabilities or {}
+    caps = info.get("capabilities")
+    if isinstance(caps, list) and "vision" in caps:
+        return True
+    architecture = info.get("architecture")
+    if isinstance(architecture, str) and _VISION_ARCHITECTURES.match(architecture.casefold()):
+        return True
+    if _VISION_NAMES.search(model_id.casefold()):
+        return True
+    if isinstance(caps, list) and caps:
+        return False
+    return None
+
+
+def _thinking_switch(capabilities: dict[str, Any] | None, model_id: str) -> Any:
+    """Wartość pola think dla zadań ekstrakcji/OCR (None = nie wysyłaj).
+
+    Rozumowanie modelu zużywa limit odpowiedzi, zanim powstanie wynik.
+    gpt-oss nie wyłącza myślenia i przyjmuje tylko poziomy.
+    """
+    caps = (capabilities or {}).get("capabilities")
+    if not isinstance(caps, list) or "thinking" not in caps:
+        return None
+    architecture = str((capabilities or {}).get("architecture") or "").casefold()
+    if "gptoss" in architecture or "gpt-oss" in model_id.casefold():
+        return "low"
+    return False
 
 
 def structured_chat_payload(
@@ -202,7 +250,10 @@ def _safe_ollama_transport_error(
     if isinstance(cause, (ConnectionResetError, BrokenPipeError)) or error_number in (
         errno.ECONNRESET, errno.EPIPE, errno.ECONNABORTED,
     ):
-        return ModelUnavailable(
+        # Przy obrazach zerwanie zwykle oznacza model bez wizji albo brak
+        # pamięci na obrazy — wywołujący może przejść na sam tekst.
+        error_class = VisionRejected if vision else ModelUnavailable
+        return error_class(
             f"Połączenie z Ollamą zostało przerwane podczas {phase}. "
             "Serwer lub proces modelu mógł się zatrzymać; sprawdź logi "
             "i dostępność RAM/VRAM."
@@ -310,6 +361,13 @@ class OllamaProvider:
         except (ModelUnavailable, TaskTimeout):
             return False
 
+    def supports_vision(self, model_id: str, *, timeout: float | None = 2.5) -> bool | None:
+        """Szybka kontrola /api/show; błąd lub brak danych = None."""
+        try:
+            return vision_support(self.get_capabilities(model_id, timeout=timeout), model_id)
+        except (InvalidResponse, ModelUnavailable, TaskTimeout):
+            return None
+
     def list_models(self, *, timeout: float | None = None) -> list[str]:
         data = self._request("/api/tags", timeout=timeout)
         models = data.get("models", [])
@@ -345,6 +403,7 @@ class OllamaProvider:
                              "structured_json": None,
                              "streaming": True, "context_tokens": context_tokens},
                 "architecture": architecture,
+                "capabilities": [c for c in caps if isinstance(c, str)],
                 "verified": False}
 
     @staticmethod
@@ -549,8 +608,13 @@ class OllamaProvider:
             except (InvalidResponse, ModelUnavailable, TaskTimeout):
                 # Metadane /api/show mogą być nieobecne lub niekompletne.
                 # Nie blokuj z tego powodu próby analizy rzeczywistego obrazu.
+                capabilities = None
                 model_limit = None
                 architecture = None
+            if tryb_wizji and vision_support(capabilities, model_id) is False:
+                # Model tekstowy: nie wysyłaj obrazów (runner potrafi wtedy
+                # zerwać połączenie zamiast zwrócić czytelny błąd).
+                raise ModelWithoutVision(model_id)
             # Sama deklaracja capabilities nie rozstrzyga obsługi vision:
             # niektóre wersje /api/show nie zgłaszają jej nawet dla gemma3.
             # Obraz wysyłamy do /api/chat; serwer podejmuje ostateczną decyzję.
@@ -558,6 +622,9 @@ class OllamaProvider:
                 raise TaskCancelled("Zadanie zostało anulowane")
             context_tokens = _extraction_context(messages, model_limit, architecture)
             payload = structured_chat_payload(model_id, messages, schema, context_tokens=context_tokens)
+            think = _thinking_switch(capabilities, model_id)
+            if think is not None:
+                payload["think"] = think
             remaining = limit - (time.monotonic() - start)
             if remaining <= 0:
                 raise TaskTimeout("Ollama nie odpowiedziała w ustalonym czasie")
@@ -660,7 +727,9 @@ class OllamaProvider:
                 model_limit = capabilities["declared"]["context_tokens"]
                 architecture = capabilities.get("architecture")
             except (InvalidResponse, ModelUnavailable, TaskTimeout):
-                model_limit, architecture = None, None
+                capabilities, model_limit, architecture = None, None, None
+            if vision_support(capabilities, model_id) is False:
+                raise ModelWithoutVision(model_id)
             needed = (estimate_image_tokens(image_b64, architecture)
                       + CHAT_TEMPLATE_RESERVE + len(instruction) // 2
                       + TRANSCRIPTION_REPLY_TOKENS)
@@ -679,6 +748,9 @@ class OllamaProvider:
                      "images": [image_b64]},
                 ],
             }
+            think = _thinking_switch(capabilities, model_id)
+            if think is not None:
+                payload["think"] = think
             remaining = limit - (time.monotonic() - start)
             if remaining <= 0:
                 raise TaskTimeout("Przekroczono czas odczytu obrazu")

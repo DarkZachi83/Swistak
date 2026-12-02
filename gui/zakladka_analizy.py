@@ -2,6 +2,8 @@
 """Zakładka analizy AI i pracy ze wzorcami faktur."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import Qt, QThreadPool, Signal, Slot
 from PySide6.QtWidgets import (
     QAbstractItemView, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
@@ -35,6 +37,10 @@ class ZakladkaAnalizy(QWidget):
     sugestie_zatwierdzone = Signal(dict)
     wzorzec_odswiezony = Signal()
     status_zmieniony = Signal(str, dict)
+    # Poradnik modeli: (klucz ustawień, nazwa modelu)
+    model_wizji_wybrany = Signal(str, str)
+    odczyt_tekstu_zadany = Signal()
+    otworz_ustawienia = Signal()
 
     _VALIDATION_KEYS = {
         "Brak danych — uzupełnij ręcznie": "validation.missing",
@@ -230,6 +236,7 @@ class ZakladkaAnalizy(QWidget):
         self.zakladki_ai.addTab(self.karta_ai_dane, "")
         self.zakladki_ai.addTab(self.karta_ai_agent, "")
         self._message("ai.start")
+        self._poradnik_pokazany: set[str] = set()  # modele, dla których był poradnik
         self.wczytaj_ustawienia(prefs)
 
     @property
@@ -391,7 +398,7 @@ class ZakladkaAnalizy(QWidget):
             potwierdzone_recznie=self._pola_potwierdzone_recznie,
             obraz=self._analiza.z_obrazu,
         )
-        self._analiza = AnalizaModelu(self._analiza.model, oceny, self._analiza.zrodlo)
+        self._analiza = replace(self._analiza, oceny=oceny)
         self._aktualizuje_tabele_ai = True
         try:
             for r, pole in enumerate(POLA):
@@ -519,6 +526,7 @@ class ZakladkaAnalizy(QWidget):
         zadanie.sygnaly.gotowe.connect(self._analiza_gotowa)
         zadanie.sygnaly.blad.connect(self._analiza_blad)
         zadanie.sygnaly.anulowano.connect(self._analiza_anulowana)
+        zadanie.sygnaly.brak_wizji.connect(self._brak_wizji)
         self.stan_pracy_zmieniony.emit()
         QThreadPool.globalInstance().start(zadanie)
 
@@ -558,6 +566,41 @@ class ZakladkaAnalizy(QWidget):
         )
         self.zakladki_ai.setCurrentIndex(0)
         self.stan_pracy_zmieniony.emit()
+
+    @Slot(int, str, object, bool)
+    def _brak_wizji(self, dokument_id: int, model: str, zainstalowane, zablokowano: bool) -> None:
+        """Poradnik dla początkujących zamiast technicznego błędu Ollamy."""
+        if dokument_id != self._dokument_id:
+            return
+        if zablokowano:
+            self._koniec_postepu_ai(False)
+            self._zadanie_ai = None
+            self._message("ai.no_vision", model=model)
+            self.stan_pracy_zmieniony.emit()
+        elif model in self._poradnik_pokazany:
+            return  # wynik z tekstu jest gotowy; nie powtarzaj okna w tej sesji
+        self._poradnik_pokazany.add(model)
+        from gui.dialog_brak_wizji import otworz_poradnik
+
+        dialog = otworz_poradnik(
+            self.window(), model,
+            "analiza_zablokowana" if zablokowano else "analiza_tekst",
+            list(zainstalowane or []),
+        )
+        if dialog.akcja == "uzyj" and dialog.wybrany_model:
+            klucz = ("model_extractor" if model == self._model_ekstrakcji
+                     else "ollama_model")
+            self.model_wizji_wybrany.emit(klucz, dialog.wybrany_model)
+            if not self.pracuje and (
+                (klucz == "ollama_model" and self.model == dialog.wybrany_model)
+                or (klucz == "model_extractor"
+                    and self._model_ekstrakcji == dialog.wybrany_model)
+            ):
+                self.uruchom()
+        elif dialog.akcja == "odczytaj":
+            self.odczyt_tekstu_zadany.emit()
+        elif dialog.akcja == "ustawienia":
+            self.otworz_ustawienia.emit()
 
     @Slot(int, str)
     def _analiza_blad(self, dokument_id: int, komunikat: str) -> None:

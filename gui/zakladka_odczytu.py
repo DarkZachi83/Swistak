@@ -24,6 +24,8 @@ class ZakladkaOdczytu(QWidget):
     tekst_odczytany = Signal()
     stan_pracy_zmieniony = Signal()
     status_zmieniony = Signal(str, dict)
+    model_wizji_wybrany = Signal(str, str)  # klucz ustawień, model
+    otworz_ustawienia = Signal()
 
     def __init__(self):
         """Podgląd surowego tekstu, zanim trafi do Ollamy."""
@@ -32,6 +34,8 @@ class ZakladkaOdczytu(QWidget):
         self._silnik_ocr = "auto"
         self._model_ocr = "gemma3:4b"
         self._limit_czasu = None
+        self._wlasny_model_ocr = False
+        self._ostatni_odczyt: tuple[Path, Zaznaczenie | None] | None = None
         uklad = QVBoxLayout(self)
         uklad.setContentsMargins(10, 12, 10, 12)
         uklad.setSpacing(10)
@@ -79,6 +83,7 @@ class ZakladkaOdczytu(QWidget):
         self._model_ocr = (prefs.get("ocr_model") or prefs.get("ollama_model")
                            or "gemma3:4b")
         self._limit_czasu = limit_czasu_ai(prefs)
+        self._wlasny_model_ocr = bool(prefs.get("ocr_model"))
 
     @property
     def silnik_ocr(self) -> str:
@@ -139,6 +144,7 @@ class ZakladkaOdczytu(QWidget):
             model_ocr=self._model_ocr, limit_czasu=self._limit_czasu,
         )
         self._zadanie_odczytu = zadanie
+        self._ostatni_odczyt = (sciezka, obszar)
         self.pole_odczytu.clear()
         self.komunikat(
             "read.running_model" if self._silnik_ocr == "model" else "read.running"
@@ -147,6 +153,7 @@ class ZakladkaOdczytu(QWidget):
         zadanie.sygnaly.gotowe.connect(self._odczyt_gotowy)
         zadanie.sygnaly.blad.connect(self._odczyt_blad)
         zadanie.sygnaly.anulowano.connect(self._odczyt_anulowano)
+        zadanie.sygnaly.brak_wizji.connect(self._brak_wizji)
         QThreadPool.globalInstance().start(zadanie)
 
     @Slot(object)
@@ -171,6 +178,23 @@ class ZakladkaOdczytu(QWidget):
         self.stan_pracy_zmieniony.emit()
         self.komunikat("read.error")
         QMessageBox.warning(self.window(), t("msg.pdf"), komunikat)
+
+    @Slot(str, object)
+    def _brak_wizji(self, model: str, zainstalowane) -> None:
+        self._zadanie_odczytu = None
+        self.stan_pracy_zmieniony.emit()
+        self.komunikat("read.no_vision", model=model)
+        from gui.dialog_brak_wizji import otworz_poradnik
+
+        dialog = otworz_poradnik(self.window(), model, "ocr", list(zainstalowane or []))
+        if dialog.akcja == "uzyj" and dialog.wybrany_model:
+            klucz = "ocr_model" if self._wlasny_model_ocr else "ollama_model"
+            self.model_wizji_wybrany.emit(klucz, dialog.wybrany_model)
+            if (self._model_ocr == dialog.wybrany_model and self._ostatni_odczyt
+                    and not self.pracuje):
+                self.uruchom(*self._ostatni_odczyt)
+        elif dialog.akcja == "ustawienia":
+            self.otworz_ustawienia.emit()
 
     @Slot()
     def _odczyt_anulowano(self) -> None:
