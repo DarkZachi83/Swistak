@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from i18n import category_name, t
 from uslugi.daty import data_do_zapisu, data_na_ekran
+from uslugi.walidacja import formatuj_numer_konta
 from uslugi.rachunki import RejestrRachunkow, grosze_na_kwote
 
 
@@ -197,6 +198,11 @@ class FormularzFaktury(QObject):
         for label, key in zip(self._form_labels, self._FORM_KEYS):
             label.setText(t(key))
         self.ed_konto.setPlaceholderText(t("form.placeholder_account"))
+        if not getattr(self, "_format_konta_podlaczony", False):
+            # Po wpisaniu: grupy cyfr jak w banku (tylko poprawny numer).
+            self.ed_konto.editingFinished.connect(
+                lambda: self.ed_konto.setText(formatuj_numer_konta(self.ed_konto.text())))
+            self._format_konta_podlaczony = True
         self.ed_kwota.setPlaceholderText(t("form.placeholder_amount"))
         for field in (self.ed_termin, self.ed_od, self.ed_do):
             field.setPlaceholderText(t("form.placeholder_date"))
@@ -306,7 +312,7 @@ class FormularzFaktury(QObject):
     def _wczytaj_rachunek(self, zapis: sqlite3.Row) -> None:
         self.ed_dostawca.setText(zapis["dostawca"])
         self.ed_numer.setText(zapis["numer"])
-        self.ed_konto.setText(zapis["numer_konta"])
+        self.ed_konto.setText(formatuj_numer_konta(zapis["numer_konta"]))
         self.ed_kwota.setText(grosze_na_kwote(zapis["kwota_grosze"]))
         self.ed_wystawiono.setText(data_na_ekran(zapis["data_wystawienia"]))
         self.ed_termin.setText(data_na_ekran(zapis["termin_platnosci"]))
@@ -341,7 +347,11 @@ class FormularzFaktury(QObject):
         for pole, kontrolka in pola.items():
             if pole in sugestie:
                 wartosc = sugestie[pole]
-                kontrolka.setText(data_na_ekran(wartosc) if pole in daty else wartosc)
+                if pole in daty:
+                    wartosc = data_na_ekran(wartosc)
+                elif pole == "numer_konta_bankowego":
+                    wartosc = formatuj_numer_konta(wartosc)
+                kontrolka.setText(wartosc)
         if "kategoria_sugerowana" in sugestie:
             nazwa = sugestie["kategoria_sugerowana"]
             identyfikator = next(
@@ -352,7 +362,7 @@ class FormularzFaktury(QObject):
 
     def wypelnij_z_qr(self, *, kwota_grosze: int, numer_konta: str) -> None:
         self.ed_kwota.setText(grosze_na_kwote(kwota_grosze))
-        self.ed_konto.setText(numer_konta)
+        self.ed_konto.setText(formatuj_numer_konta(numer_konta))
 
     def dane_do_wzorca(self) -> tuple[str, str | None]:
         return self.ed_dostawca.text(), self._nazwa_wybranej_kategorii()
@@ -373,7 +383,8 @@ class FormularzFaktury(QObject):
         return StanFormularza(
             dostawca=self.ed_dostawca.text(),
             numer=self.ed_numer.text(),
-            numer_konta=self.ed_konto.text(),
+            # Ekran: grupy cyfr; zapis i porównania: bez odstępów.
+            numer_konta="".join(self.ed_konto.text().split()),
             kwota=self.ed_kwota.text(),
             kategoria_id=self.wybor_kategoria.currentData(),
             # Ekran: DD.MM.RRRR; zapis i porównania: ISO.

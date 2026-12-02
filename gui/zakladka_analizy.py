@@ -18,6 +18,7 @@ from gui.uklad import Siatka
 from i18n import t
 from uslugi.analiza_llm import DATY, AnalizaModelu, ETYKIETY, OcenaPola, POLA, ocena_json
 from uslugi.daty import data_na_ekran
+from uslugi.walidacja import formatuj_numer_konta
 from uslugi.dopasowanie_wzorca import Dopasowanie, dopasuj, zaproponuj_wzorzec
 from uslugi.propozycja_wzorca import zaproponuj_aktualizacje
 from uslugi.rachunki import RejestrRachunkow
@@ -75,6 +76,7 @@ class ZakladkaAnalizy(QWidget):
         "Pełna nazwa firmy przepisana z dowodu — sprawdź": "validation.name_from_evidence",
         "Dowód znaleziony w tekście w częściach — sprawdź w PDF": "validation.split",
         "Data przepisana z dowodu — sprawdź": "validation.date_from_evidence",
+        "Numer konta jest w dokumencie, suma kontrolna poprawna — sprawdź": "validation.account_in_document",
         "Data sprzedaży nie jest granicą okresu rozliczeniowego": "validation.period_sale_date",
         "Wymagana data RRRR-MM-DD lub DD.MM.RRRR": "validation.date",
         "Propozycja AI — wybierz kategorię z listy": "validation.category_choose",
@@ -374,6 +376,15 @@ class ZakladkaAnalizy(QWidget):
         klucz, wartosci = self._komunikat
         self.info_ai.setText(t(klucz, **wartosci))
 
+    @staticmethod
+    def _na_ekran(pole: str, wartosc: str) -> str:
+        """Daty DD.MM.RRRR, numer konta w grupach cyfr — łatwiej porównać z PDF."""
+        if pole in DATY:
+            return data_na_ekran(wartosc)
+        if pole == "numer_konta_bankowego":
+            return formatuj_numer_konta(wartosc)
+        return wartosc
+
     def _element_oceny(self, ocena) -> QTableWidgetItem:
         """Krótka ocena w tabeli; pełny opis w dymku (najechanie myszą)."""
         znak = "✓ " if ocena.poprawne else "⚠ "
@@ -499,7 +510,7 @@ class ZakladkaAnalizy(QWidget):
                 ocena = oceny[pole]
                 element = self.tabela_ai.item(r, 1)
                 if element is not None and ocena.poprawne and ocena.wartosc is not None:
-                    tekst = data_na_ekran(ocena.wartosc) if pole in DATY else ocena.wartosc
+                    tekst = self._na_ekran(pole, ocena.wartosc)
                     element.setText(tekst)
                     element.setToolTip(tekst)
                 self.tabela_ai.setItem(r, 3, self._element_oceny(ocena))
@@ -665,8 +676,8 @@ class ZakladkaAnalizy(QWidget):
                 if ocena.poprawne:
                     ile += 1
                 wartosc = ocena.wartosc
-                if wartosc is not None and pole in DATY:
-                    wartosc = data_na_ekran(wartosc)  # jak na fakturze: DD.MM.RRRR
+                if wartosc is not None:
+                    wartosc = self._na_ekran(pole, wartosc)  # jak na fakturze
                 tresci = (
                     wartosc if wartosc is not None else "—",
                     ocena.dowod or "—",

@@ -18,7 +18,7 @@ from typing import Any, Callable
 from ai_core.errors import InvalidResponse
 from ai_core.ollama import structured_chat_payload
 from uslugi.rachunki import grosze_na_kwote, kwota_na_grosze
-from uslugi.walidacja import zweryfikuj_numer_konta
+from uslugi.walidacja import konto_w_tekscie, poprawny_iban, zweryfikuj_numer_konta
 from uslugi.wzorce import wskazowki_dla_modelu
 from uslugi.okres_rozliczeniowy import rozpoznaj_miesiac_rozliczenia
 
@@ -428,9 +428,15 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
             if pelna is not None:
                 wartosc, poprawiono_z_dowodu = pelna, True
         potwierdzenie = None
+        # Numer konta: poprawna suma kontrolna + ten sam ciąg cyfr w dokumencie
+        # to mocny dowód, niezależny od tego, jak model zacytował fragment.
+        konto_w_dokumencie = (nazwa == "numer_konta_bankowego" and poprawny_iban(wartosc)
+                              and konto_w_tekscie(wartosc, tekst))
         # Kategoria to ocena znaczenia, nie cytat: wybiera ją użytkownik.
         if nazwa not in potwierdzone_recznie and nazwa != "kategoria_sugerowana":
             potwierdzenie = znajdz_dowod(dowod or "", tekst)
+            if potwierdzenie is None and konto_w_dokumencie:
+                potwierdzenie = Potwierdzenie("konto", None, wartosc)
             if potwierdzenie is None:
                 powod = ("Dowód z obrazu niepotwierdzony przez OCR — sprawdź w PDF"
                          if obraz else "Brak potwierdzenia w tekście")
@@ -466,7 +472,7 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
                     raise ValueError("Kategoria spoza listy Świstaka")
                 wartosc = dopasowanie
             if (nazwa not in potwierdzone_recznie
-                    and nazwa != "kategoria_sugerowana"
+                    and nazwa != "kategoria_sugerowana" and not konto_w_dokumencie
                     and not _wartosc_jest_w_dowodzie(nazwa, wartosc, dowod)):
                 raise ValueError("Wartość niezgodna z fragmentem źródłowym")
             if nazwa not in potwierdzone_recznie:
@@ -475,13 +481,16 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
                     raise ValueError(pomylka)
             # Przy dopasowaniu przybliżonym wartość musi wystąpić także
             # w znalezionym fragmencie odczytu — nie tylko w cytacie modelu.
-            if (potwierdzenie is not None
+            if (potwierdzenie is not None and not konto_w_dokumencie
                     and potwierdzenie.poziom in ("przyblizony", "rozdzielony", "wieloliniowy")
                     and nazwa != "kategoria_sugerowana"
                     and not _wartosc_jest_w_dowodzie(nazwa, wartosc, potwierdzenie.fragment)):
                 raise ValueError("Wartość niezgodna z fragmentem źródłowym")
             if nazwa in potwierdzone_recznie:
                 komunikat = "Potwierdzone ręcznie z PDF — sprawdź przed zapisem"
+            elif konto_w_dokumencie and (potwierdzenie is None
+                                         or potwierdzenie.poziom != "dokladny"):
+                komunikat = "Numer konta jest w dokumencie, suma kontrolna poprawna — sprawdź"
             elif poprawiono_z_dowodu and nazwa in DATY:
                 komunikat = "Data przepisana z dowodu — sprawdź"
             elif poprawiono_z_dowodu:

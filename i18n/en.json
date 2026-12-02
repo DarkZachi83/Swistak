@@ -108,7 +108,7 @@
   "form.paid_date_required": "Enter the invoice payment date.",
   "form.choose_category": "— select category —",
   "form.hint": "Correct the extracted values using the original invoice. Review the summary before saving.",
-  "form.placeholder_account": "NRB (26 digits) or IBAN — optional",
+  "form.placeholder_account": "e.g. 61 1090 1014 0000 0712 1981 2874 (optional)",
   "form.placeholder_amount": "e.g. 245,80",
   "form.placeholder_date": "DD.MM.YYYY (optional)",
   "form.placeholder_required_date": "DD.MM.YYYY",
@@ -774,5 +774,7 @@
   "result_window.show": "Show result window",
   "result_window.placeholder": "The analysis result is open in the separate “invoice analysis result” window. Closing it brings the result back here.",
   "result_window.summary": "Model {model}: {count}/{total} fields passed the checks.",
-  "result_window.summary_components": "Components: {count} {mark}."
+  "result_window.summary_components": "Components: {count} {mark}.",
+  "validation.account_in_document": "The same account number appears in the document text and its checksum is valid. Check the PDF.",
+  "validation.account_in_document.short": "Account in document — review"
 }

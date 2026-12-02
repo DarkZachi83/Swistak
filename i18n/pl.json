@@ -108,7 +108,7 @@
   "form.paid_date_required": "Wpisz datę opłacenia faktury.",
   "form.choose_category": "— wybierz kategorię —",
   "form.hint": "Popraw pola na podstawie oryginalnej faktury. Przejdź do podsumowania przed zapisaniem danych.",
-  "form.placeholder_account": "NRB (26 cyfr) lub IBAN — opcjonalnie",
+  "form.placeholder_account": "np. 61 1090 1014 0000 0712 1981 2874 (opcjonalnie)",
   "form.placeholder_amount": "np. 245,80",
   "form.placeholder_date": "DD.MM.RRRR (opcjonalnie)",
   "form.placeholder_required_date": "DD.MM.RRRR",
@@ -774,5 +774,7 @@
   "result_window.show": "Pokaż okno wyniku",
   "result_window.placeholder": "Wynik analizy jest otwarty w osobnym oknie „Wynik analizy faktury”. Zamknięcie okna przywróci go tutaj.",
   "result_window.summary": "Model {model}: {count}/{total} pól przeszło kontrolę.",
-  "result_window.summary_components": "Składniki: {count} {mark}."
+  "result_window.summary_components": "Składniki: {count} {mark}.",
+  "validation.account_in_document": "Ten sam numer konta występuje w tekście dokumentu, a jego suma kontrolna jest poprawna. Sprawdź z PDF.",
+  "validation.account_in_document.short": "Konto w dokumencie — sprawdź"
 }

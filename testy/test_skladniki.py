@@ -271,7 +271,8 @@ class TestTabelaZWarstwyPDF(unittest.TestCase):
             "dowod": "Bank wystawcy: Testowy Bank S.A.\nNumer konta: 61 1090 1014 0000 0712 1981 2874"}
         ocena = ocena_json(dane, tekst, ["Gaz"], obraz=True)["numer_konta_bankowego"]
         self.assertTrue(ocena.poprawne)
-        self.assertIn("w częściach", ocena.komunikat)
+        # Mocniejszy dowód: suma kontrolna + ten sam numer w tekście dokumentu.
+        self.assertIn("w dokumencie", ocena.komunikat)
 
 
 class TestKartaSkladnikow(unittest.TestCase):
@@ -420,3 +421,49 @@ class TestOknoWyniku(TestKartaSkladnikow):
         self.analiza.wyczysc_wynik()
         self.assertFalse(self.analiza.okno_wyniku_otwarte)
         self.assertIs(self.analiza.zakladki_ai.widget(0), self.analiza.karta_ai_dane)
+
+
+class TestNumerKontaWGrupach(unittest.TestCase):
+    KONTO = "61109010140000071219812874"  # przykładowy poprawny NRB
+
+    def test_format_i_obecnosc_w_tekscie(self):
+        from uslugi.walidacja import formatuj_numer_konta, konto_w_tekscie
+
+        self.assertEqual(formatuj_numer_konta(self.KONTO), "61 1090 1014 0000 0712 1981 2874")
+        self.assertEqual(formatuj_numer_konta("PL" + self.KONTO),
+                         "PL61 1090 1014 0000 0712 1981 2874")
+        self.assertEqual(formatuj_numer_konta("12 3"), "12 3")
+        self.assertTrue(konto_w_tekscie(self.KONTO, "Konto: 61 1090 1014 0000 0712 1981 2874."))
+        self.assertFalse(konto_w_tekscie(self.KONTO, "Konto: 9" + self.KONTO))
+
+    def test_konto_w_dokumencie_mimo_dziwnego_cytatu(self):
+        from uslugi.analiza_llm import POLA as P, ocena_json
+
+        tekst = "Rachunek odbiorcy: 61 1090 1014 0000 0712 1981 2874"
+        dane = {x: {"wartosc": None, "dowod": None} for x in P}
+        dane["numer_konta_bankowego"] = {"wartosc": self.KONTO, "dowod": "Konto banku PKO"}
+        ocena = ocena_json(dane, tekst, ["Gaz"], obraz=True)["numer_konta_bankowego"]
+        self.assertTrue(ocena.poprawne)
+        zly = dict(dane)
+        zly["numer_konta_bankowego"] = {"wartosc": "61109010140000071219812875",
+                                        "dowod": "Konto banku PKO"}
+        self.assertFalse(ocena_json(zly, tekst, ["Gaz"], obraz=True)
+                         ["numer_konta_bankowego"].poprawne)
+
+    def test_formularz_pokazuje_grupy_a_zapisuje_cyfry(self):
+        from gui.formularz_faktury import FormularzFaktury
+
+        QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            rejestr = RejestrRachunkow(Path(folder) / "dane")
+            try:
+                formularz = FormularzFaktury(rejestr, None)
+                formularz.przetlumacz()
+                formularz.wypelnij_z_analizy({"numer_konta_bankowego": self.KONTO})
+                self.assertEqual(formularz.ed_konto.text(), "61 1090 1014 0000 0712 1981 2874")
+                self.assertEqual(formularz.stan().numer_konta, self.KONTO)
+                formularz.ed_konto.setText(self.KONTO)
+                formularz.ed_konto.editingFinished.emit()
+                self.assertEqual(formularz.ed_konto.text(), "61 1090 1014 0000 0712 1981 2874")
+            finally:
+                rejestr.zamknij()

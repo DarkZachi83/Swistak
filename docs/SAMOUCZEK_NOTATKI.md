@@ -19,7 +19,10 @@ przy każdej zmianie zachowania programu widocznej dla użytkownika.
    „wklej w Terminalu i naciśnij Enter”.
 4. **Najpierw to, co użytkownik już ma.** Zanim zaproponujemy instalację,
    pokazujemy zainstalowane modele, które działają („Użyj tego modelu”).
-5. **Faktury nie opuszczają komputera.** Nie proponujemy modeli chmurowych
+5. **Liczby do porównania z dokumentem pokazujemy tak jak na fakturze:**
+   daty DD.MM.RRRR, numer konta w grupach cyfr („61 1090 1014 0000 …”).
+   Zapis w bazie pozostaje bez odstępów.
+6. **Faktury nie opuszczają komputera.** Nie proponujemy modeli chmurowych
    (`*-cloud`). Dane z prawdziwych faktur nie trafiają do repozytorium.
 
 ## Przebieg nowej faktury (stan na 02.12.2026)
