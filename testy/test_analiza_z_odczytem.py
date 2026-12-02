@@ -351,7 +351,7 @@ class TestWalidacjaPolskichFaktur(unittest.TestCase):
         wynik = {p: {"wartosc": None, "dowod": None} for p in POLA}
         for nazwa, (wartosc, dowod) in pola.items():
             wynik[nazwa] = {"wartosc": wartosc, "dowod": dowod}
-        return ocena_json(wynik, TEKST, ["Energia"], obraz=True)
+        return ocena_json(wynik, TEKST, ["Energia"], obraz=True, z_modelu=True)
 
     def test_zl_potwierdza_pln(self):
         oceny = self.ocen(kwota_do_zaplaty=("87,40", "Razem do zapłaty: 87,40 zł"),
@@ -405,10 +405,63 @@ class TestWalidacjaPolskichFaktur(unittest.TestCase):
         self.assertFalse(oceny["dostawca"].poprawne)
         self.assertEqual(oceny["dostawca"].wartosc, "Jan Nabywca")
 
+    def test_data_z_dowodu_tylko_dla_odpowiedzi_modelu(self):
+        dane = {p: {"wartosc": None, "dowod": None} for p in POLA}
+        dane["termin_platnosci"] = {"wartosc": "2026-02-20",
+                                    "dowod": "Termin płatności: 20.03.2026"}
+        model = ocena_json(dane, TEKST, ["Energia"], obraz=True, z_modelu=True)
+        self.assertEqual(model["termin_platnosci"].wartosc, "2026-03-20")
+        self.assertTrue(model["termin_platnosci"].poprawne)
+        self.assertIn("z dowodu", model["termin_platnosci"].komunikat)
+        # Zmiana wpisana przez użytkownika nigdy nie jest nadpisywana.
+        uzytkownik = ocena_json(dane, TEKST, ["Energia"], obraz=True)
+        self.assertEqual(uzytkownik["termin_platnosci"].wartosc, "2026-02-20")
+        self.assertFalse(uzytkownik["termin_platnosci"].poprawne)
+
+    def test_data_sprzedazy_to_nie_koniec_okresu(self):
+        oceny = self.ocen(okres_do=("2026-02-28", "Data sprzedaży: 28.02.2026"))
+        self.assertFalse(oceny["okres_do"].poprawne)
+        self.assertIn("okresu", oceny["okres_do"].komunikat)
+
     def test_polecenie_zawiera_slownictwo_polskich_faktur(self):
         system = przygotuj_zapytanie(TEKST, ["Energia"], "demo", obraz=True)["messages"][0]["content"]
-        for fraza in ("Sprzedawca", "z dnia", "Data sprzedaży", "zł", "sp. z o.o.", "logo"):
+        for fraza in ("Sprzedawca", "z dnia", "Data sprzedaży", "zł", "sp. z o.o.", "logo",
+                      "Okres rozliczeniowy"):
             self.assertIn(fraza, system)
+
+
+class TestFormatDat(unittest.TestCase):
+    def test_ekran_i_zapis(self):
+        from uslugi.daty import data_do_zapisu, data_na_ekran
+
+        self.assertEqual(data_na_ekran("2026-03-05"), "05.03.2026")
+        self.assertEqual(data_na_ekran(None), "")
+        self.assertEqual(data_na_ekran("zła"), "zła")
+        self.assertEqual(data_do_zapisu("05.03.2026"), "2026-03-05")
+        self.assertEqual(data_do_zapisu("5.3.2026"), "2026-03-05")
+        self.assertEqual(data_do_zapisu("2026-03-05"), "2026-03-05")
+        self.assertEqual(data_do_zapisu("31.02.2026"), "31.02.2026")  # walidacja zgłosi błąd
+
+    def test_formularz_pokazuje_dd_mm_rrrr_a_zapisuje_iso(self):
+        from gui.formularz_faktury import FormularzFaktury
+        from i18n import set_language
+
+        QApplication.instance() or QApplication([])
+        set_language("pl")
+        with tempfile.TemporaryDirectory() as folder:
+            rejestr = RejestrRachunkow(Path(folder) / "dane")
+            try:
+                formularz = FormularzFaktury(rejestr, None)
+                formularz.przetlumacz()
+                formularz.wypelnij_z_analizy({"termin_platnosci": "2026-03-20"})
+                self.assertEqual(formularz.ed_termin.text(), "20.03.2026")
+                formularz.ed_wystawiono.setText("05.03.2026")
+                stan = formularz.stan()
+                self.assertEqual(stan.termin, "2026-03-20")
+                self.assertEqual(stan.wystawiono, "2026-03-05")
+                self.assertEqual(formularz.ed_termin.placeholderText(), "DD.MM.RRRR (opcjonalnie)")
+            finally:
+                rejestr.zamknij()
 
 
 class TestPoradnikBrakuTekstu(unittest.TestCase):

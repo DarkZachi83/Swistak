@@ -423,7 +423,7 @@ class TestPulpit(unittest.TestCase):
         with patch.object(window.monitor, "zlec"):
             window._plan_financial_change(ident)
         self.assertEqual(formularz.wybor_status.currentData(), "oplacony")
-        self.assertEqual(formularz.ed_oplacono.text(), "2026-11-12")
+        self.assertEqual(formularz.ed_oplacono.text(), "12.11.2026")  # ekran: DD.MM.RRRR
         self.assertEqual(formularz.ed_uwagi.toPlainText(), "Niezapisana notatka")
         self.assertNotEqual(formularz.stan(), window.kreator._zapisany_formularz)
 

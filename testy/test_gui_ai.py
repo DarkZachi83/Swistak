@@ -123,7 +123,8 @@ class TestInterfejsAI(unittest.TestCase):
                 self.assertEqual(kreator.karty.currentIndex(), kreator.ETAP_EDYCJA)
                 self.assertEqual(formularz.ed_dostawca.text(), "Zakład DEMO")
                 self.assertEqual(formularz.ed_kwota.text(), "189,50")
-                self.assertEqual(formularz.ed_termin.text(), "2026-12-01")
+                self.assertEqual(formularz.ed_termin.text(), "01.12.2026")
+                self.assertEqual(formularz.stan().termin, "2026-12-01")  # zapis: ISO
                 self.assertEqual(formularz.wybor_kategoria.currentData(), next(int(row["id"]) for row in rejestr.kategorie() if row["nazwa"] == "Gaz"))
                 self.assertIsNone(rejestr.rachunek(dokument_id))
                 formularz.ed_wystawiono.setText("2026-11-02")

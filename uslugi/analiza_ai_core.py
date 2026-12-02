@@ -156,7 +156,7 @@ def analizuj_przez_ai_core(
             (values, set()) if tryb_wizji
             else popraw_okres_modelu(values, tekst)
         )
-        scores = ocena_json(values, tekst, list(kategorie), obraz=tryb_wizji)
+        scores = ocena_json(values, tekst, list(kategorie), obraz=tryb_wizji, z_modelu=True)
         for field in changed:
             previous = scores[field]
             if previous.poprawne:

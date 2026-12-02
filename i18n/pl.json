@@ -110,8 +110,8 @@
   "form.hint": "Popraw pola na podstawie oryginalnej faktury. Przejdź do podsumowania przed zapisaniem danych.",
   "form.placeholder_account": "NRB (26 cyfr) lub IBAN — opcjonalnie",
   "form.placeholder_amount": "np. 245,80",
-  "form.placeholder_date": "RRRR-MM-DD (opcjonalnie)",
-  "form.placeholder_required_date": "RRRR-MM-DD",
+  "form.placeholder_date": "DD.MM.RRRR (opcjonalnie)",
+  "form.placeholder_required_date": "DD.MM.RRRR",
   "form.placeholder_notes": "Opcjonalna notatka",
   "read.hint": "Analiza AI sama odczytuje tekst dokumentu przed analizą — tutaj możesz go przejrzeć, skopiować albo odczytać ponownie. Odczyt tekstu (OCR) jest wymagany do prawidłowego działania Świstaka.",
   "read.placeholder": "Tutaj pojawi się tekst dokumentu. Odczyt nie zmienia oryginalnego PDF.",
@@ -209,7 +209,7 @@
   "validation.valid": "Format poprawny — zweryfikuj z PDF",
   "validation.account": "Niepoprawny numer konta (NRB/IBAN lub suma kontrolna). Sprawdź go z oryginalnym rachunkiem.",
   "validation.category": "Kategoria spoza listy Świstaka",
-  "validation.date": "Wymagana data RRRR-MM-DD",
+  "validation.date": "Wymagana data w formacie DD.MM.RRRR",
   "validation.currency": "Obsługiwana waluta rachunku: PLN",
   "validation.currency_missing": "Waluta niepotwierdzona jako PLN",
   "validation.period": "Początek okresu późniejszy niż koniec",
@@ -734,5 +734,9 @@
   "category_prompt.hint": "Wybierz z listy kategorię domyślną lub własną albo dodaj nową. Gdy zapiszesz wzorzec tego dostawcy, następne faktury dostaną kategorię automatycznie.",
   "category_prompt.ai_mark": "  (propozycja AI)",
   "category_prompt.assign": "Przypisz",
-  "category_prompt.later": "Później"
+  "category_prompt.later": "Później",
+  "validation.date_from_evidence": "Model podał inną datę niż w swoim dowodzie — Świstak przepisał datę z dowodu. Sprawdź w PDF.",
+  "validation.date_from_evidence.short": "Data z dowodu — sprawdź",
+  "validation.period_sale_date": "Data sprzedaży nie jest granicą okresu rozliczeniowego — szukaj „Okres rozliczeniowy” lub „za okres” (często na kolejnej stronie).",
+  "validation.period_sale_date.short": "To data sprzedaży"
 }

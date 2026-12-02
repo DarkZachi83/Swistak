@@ -16,7 +16,8 @@ from gui.analiza_worker import ZadanieAnalizy
 from gui.dialog_wzorca import zaakceptuj_wzorzec
 from gui.uklad import Siatka
 from i18n import t
-from uslugi.analiza_llm import AnalizaModelu, ETYKIETY, OcenaPola, POLA, ocena_json
+from uslugi.analiza_llm import DATY, AnalizaModelu, ETYKIETY, OcenaPola, POLA, ocena_json
+from uslugi.daty import data_na_ekran
 from uslugi.dopasowanie_wzorca import Dopasowanie, dopasuj, zaproponuj_wzorzec
 from uslugi.propozycja_wzorca import zaproponuj_aktualizacje
 from uslugi.rachunki import RejestrRachunkow
@@ -72,6 +73,9 @@ class ZakladkaAnalizy(QWidget):
         "Dowód wskazuje inne pole niż to": "validation.wrong_label",
         "Pełna nazwa firmy przepisana z dowodu — sprawdź": "validation.name_from_evidence",
         "Dowód znaleziony w tekście w częściach — sprawdź w PDF": "validation.split",
+        "Data przepisana z dowodu — sprawdź": "validation.date_from_evidence",
+        "Data sprzedaży nie jest granicą okresu rozliczeniowego": "validation.period_sale_date",
+        "Wymagana data RRRR-MM-DD lub DD.MM.RRRR": "validation.date",
         "Propozycja AI — wybierz kategorię z listy": "validation.category_choose",
         "Wybierz kategorię z listy": "validation.category_missing",
         "Kategoria wybrana przez Ciebie": "validation.category_user",
@@ -472,8 +476,9 @@ class ZakladkaAnalizy(QWidget):
                 ocena = oceny[pole]
                 element = self.tabela_ai.item(r, 1)
                 if element is not None and ocena.poprawne and ocena.wartosc is not None:
-                    element.setText(ocena.wartosc)
-                    element.setToolTip(ocena.wartosc)
+                    tekst = data_na_ekran(ocena.wartosc) if pole in DATY else ocena.wartosc
+                    element.setText(tekst)
+                    element.setToolTip(tekst)
                 self.tabela_ai.setItem(r, 3, self._element_oceny(ocena))
             self.tabela_ai.resizeRowsToContents()
         finally:
@@ -635,8 +640,11 @@ class ZakladkaAnalizy(QWidget):
                 ocena = wynik.oceny[pole]
                 if ocena.poprawne:
                     ile += 1
+                wartosc = ocena.wartosc
+                if wartosc is not None and pole in DATY:
+                    wartosc = data_na_ekran(wartosc)  # jak na fakturze: DD.MM.RRRR
                 tresci = (
-                    ocena.wartosc if ocena.wartosc is not None else "—",
+                    wartosc if wartosc is not None else "—",
                     ocena.dowod or "—",
                 )
                 for c, napis in enumerate(tresci, 1):
@@ -656,7 +664,8 @@ class ZakladkaAnalizy(QWidget):
         self.stan_pracy_zmieniony.emit()
         if not self._analiza.oceny["kategoria_sugerowana"].poprawne:
             # Nowa faktura bez kategorii z wzorca: wyraźne okno po pokazaniu wyników.
-            QTimer.singleShot(0, lambda d=dokument_id: self.zapytaj_o_kategorie(d))
+            # Kontekst `self`: zamknięcie okna anuluje oczekujące wywołanie.
+            QTimer.singleShot(0, self, lambda d=dokument_id: self.zapytaj_o_kategorie(d))
 
     def zapytaj_o_kategorie(self, dokument_id: int | None = None) -> None:
         """„Wykryto nową fakturę bez kategorii — przypisz kategorię”."""

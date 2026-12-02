@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import category_name, t
+from uslugi.daty import data_do_zapisu, data_na_ekran
 from uslugi.rachunki import RejestrRachunkow, grosze_na_kwote
 
 
@@ -283,10 +284,10 @@ class FormularzFaktury(QObject):
         self.ed_numer.setText(zapis["numer"])
         self.ed_konto.setText(zapis["numer_konta"])
         self.ed_kwota.setText(grosze_na_kwote(zapis["kwota_grosze"]))
-        self.ed_wystawiono.setText(zapis["data_wystawienia"] or "")
-        self.ed_termin.setText(zapis["termin_platnosci"] or "")
-        self.ed_od.setText(zapis["okres_od"] or "")
-        self.ed_do.setText(zapis["okres_do"] or "")
+        self.ed_wystawiono.setText(data_na_ekran(zapis["data_wystawienia"]))
+        self.ed_termin.setText(data_na_ekran(zapis["termin_platnosci"]))
+        self.ed_od.setText(data_na_ekran(zapis["okres_od"]))
+        self.ed_do.setText(data_na_ekran(zapis["okres_do"]))
         self.ed_uwagi.setPlainText(zapis["uwagi"])
         self.odswiez_kategorie(zapis["kategoria_id"])
         self.wczytaj_platnosc(zapis)
@@ -312,9 +313,11 @@ class FormularzFaktury(QObject):
             "okres_do": self.ed_do,
             "numer_konta_bankowego": self.ed_konto,
         }
+        daty = {"data_wystawienia", "termin_platnosci", "okres_od", "okres_do"}
         for pole, kontrolka in pola.items():
             if pole in sugestie:
-                kontrolka.setText(sugestie[pole])
+                wartosc = sugestie[pole]
+                kontrolka.setText(data_na_ekran(wartosc) if pole in daty else wartosc)
         if "kategoria_sugerowana" in sugestie:
             nazwa = sugestie["kategoria_sugerowana"]
             identyfikator = next(
@@ -349,13 +352,14 @@ class FormularzFaktury(QObject):
             numer_konta=self.ed_konto.text(),
             kwota=self.ed_kwota.text(),
             kategoria_id=self.wybor_kategoria.currentData(),
-            wystawiono=self.ed_wystawiono.text(),
-            termin=self.ed_termin.text(),
-            okres_od=self.ed_od.text(),
-            okres_do=self.ed_do.text(),
+            # Ekran: DD.MM.RRRR; zapis i porównania: ISO.
+            wystawiono=data_do_zapisu(self.ed_wystawiono.text()),
+            termin=data_do_zapisu(self.ed_termin.text()),
+            okres_od=data_do_zapisu(self.ed_od.text()),
+            okres_do=data_do_zapisu(self.ed_do.text()),
             status=self.wybor_status.currentData(),
             uwagi=self.ed_uwagi.toPlainText(),
-            oplacono=self.ed_oplacono.text(),
+            oplacono=data_do_zapisu(self.ed_oplacono.text()),
         )
 
     def odswiez_kategorie(self, wybrana: int | None = None) -> None:
@@ -375,7 +379,7 @@ class FormularzFaktury(QObject):
         with QSignalBlocker(self.wybor_status):
             self.wybor_status.setCurrentIndex(self.wybor_status.findData(zapis["status"]))
         self.ed_oplacono.setEnabled(zapis["status"] == "oplacony")
-        self.ed_oplacono.setText(zapis["data_oplacenia"] or "")
+        self.ed_oplacono.setText(data_na_ekran(zapis["data_oplacenia"]))
 
     def _zmiana_statusu_platnosci(self) -> None:
         oplacony = self.wybor_status.currentData() == "oplacony"

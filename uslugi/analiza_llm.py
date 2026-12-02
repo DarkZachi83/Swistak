@@ -249,7 +249,22 @@ _ETYKIETY_DAT = {
                          ("sprzedaz", "termin", "platnosc", "zaplat")),
     "termin_platnosci": (("termin", "platn", "zaplac", "zaplat do"),
                          ("wystaw", "sprzedaz")),
+    # Okres rozliczeniowy: data sprzedaży / wystawienia nie jest jego granicą.
+    "okres_od": (("okres", "za okres", "od "), ("sprzedaz", "wystaw", "termin")),
+    "okres_do": (("okres", "za okres", " do "), ("sprzedaz", "wystaw", "termin")),
 }
+_DATA_W_TEKSCIE = re.compile(r"(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)|(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
+
+
+def jedyna_data_w_dowodzie(dowod: str) -> str | None:
+    """ISO jedynej pełnej daty w cytacie (DD.MM.RRRR lub RRRR-MM-DD), inaczej None."""
+    znalezione = set()
+    for d1, m1, r1, r2, m2, d2 in _DATA_W_TEKSCIE.findall(dowod or ""):
+        try:
+            znalezione.add(date(int(r1 or r2), int(m1 or m2), int(d1 or d2)).isoformat())
+        except ValueError:
+            return None
+    return znalezione.pop() if len(znalezione) == 1 else None
 
 
 _FORMA_PRAWNA = re.compile(
@@ -298,6 +313,8 @@ def _sprawdz_sens_dowodu(nazwa: str, wartosc: str, dowod: str) -> str | None:
         return None
     if "sprzedaz" in tekst and nazwa == "data_wystawienia":
         return "Dowód dotyczy daty sprzedaży, nie wystawienia"
+    if "sprzedaz" in tekst and nazwa in ("okres_od", "okres_do"):
+        return "Data sprzedaży nie jest granicą okresu rozliczeniowego"
     if any(slowo in tekst for slowo in obce):
         return "Dowód wskazuje inne pole niż to"
     return None
@@ -370,8 +387,13 @@ def schemat_json(kategorie: list[str]) -> dict:
 
 def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
                potwierdzone_recznie: set[str] | None = None,
-               *, obraz: bool = False) -> dict[str, OcenaPola]:
-    """Oddzielnie waliduj sugestie; ręczna zgoda NIE pomija walidacji formatu."""
+               *, obraz: bool = False, z_modelu: bool = False) -> dict[str, OcenaPola]:
+    """Oddzielnie waliduj sugestie; ręczna zgoda NIE pomija walidacji formatu.
+
+    ``z_modelu=True`` (tylko świeża odpowiedź modelu): gdy wartość nie zgadza
+    się z cytatem modelu, a cytat jednoznacznie ją zawiera (jedna data, pełna
+    nazwa firmy), przepisz ją z cytatu. Zmian użytkownika nie poprawiamy nigdy.
+    """
     potwierdzone_recznie = potwierdzone_recznie or set()
     if not potwierdzone_recznie.issubset(POLA):
         raise ValueError("Nieznane pole do potwierdzenia ręcznego")
@@ -390,7 +412,7 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
             continue
         wartosc = wartosc.strip()
         poprawiono_z_dowodu = False
-        if (nazwa == "dostawca" and nazwa not in potwierdzone_recznie and dowod
+        if (z_modelu and nazwa == "dostawca" and nazwa not in potwierdzone_recznie and dowod
                 and not _wartosc_jest_w_dowodzie(nazwa, wartosc, dowod)):
             pelna = nazwa_firmy_z_dowodu(wartosc, dowod)
             if pelna is not None:
@@ -419,6 +441,13 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
                 wartosc = "PLN"
             elif nazwa in DATY:
                 wartosc = normalizuj_date(wartosc, nazwa)
+                if (z_modelu and nazwa not in potwierdzone_recznie and dowod
+                        and not _wartosc_jest_w_dowodzie(nazwa, wartosc, dowod)):
+                    # Model pomylił cyfrę, a cytat zawiera jedną datę:
+                    # przepisz ją dosłownie z dowodu (oznaczone do sprawdzenia).
+                    z_dowodu = jedyna_data_w_dowodzie(dowod)
+                    if z_dowodu is not None:
+                        wartosc, poprawiono_z_dowodu = z_dowodu, True
             elif nazwa == "numer_konta_bankowego":
                 wartosc = zweryfikuj_numer_konta(wartosc)
             elif nazwa == "kategoria_sugerowana":
@@ -443,6 +472,8 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
                 raise ValueError("Wartość niezgodna z fragmentem źródłowym")
             if nazwa in potwierdzone_recznie:
                 komunikat = "Potwierdzone ręcznie z PDF — sprawdź przed zapisem"
+            elif poprawiono_z_dowodu and nazwa in DATY:
+                komunikat = "Data przepisana z dowodu — sprawdź"
             elif poprawiono_z_dowodu:
                 komunikat = "Pełna nazwa firmy przepisana z dowodu — sprawdź"
             elif potwierdzenie is not None and potwierdzenie.metoda == "ocr_ai":
@@ -521,6 +552,9 @@ def przygotuj_zapytanie(
         "Kwota: DO ZAPŁATY, nie saldo lub nadpłata. "
         "Nie myl numeru konta bankowego z numerem faktury. "
         "Daty podawaj RRRR-MM-DD. Jeżeli widzisz DD.MM.RRRR, przelicz na RRRR-MM-DD. "
+        "okres_od i okres_do to okres rozliczeniowy usługi: szukaj przy „Okres "
+        "rozliczeniowy”, „za okres”, „od … do …”, także w tabeli rozliczenia na "
+        "kolejnych stronach. Data sprzedaży ani wystawienia NIE jest granicą okresu. "
         "Dla okresu rozliczeniowego zapisanego jako MM/RRRR użyj pierwszego dnia "
         "miesiąca w okres_od i ostatniego dnia TEGO SAMEGO miesiąca w okres_do; "
         "np. 11/2026 oznacza 2026-11-01 do 2026-11-30, nigdy do 2026-12-31. "

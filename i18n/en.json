@@ -110,8 +110,8 @@
   "form.hint": "Correct the extracted values using the original invoice. Review the summary before saving.",
   "form.placeholder_account": "NRB (26 digits) or IBAN — optional",
   "form.placeholder_amount": "e.g. 245,80",
-  "form.placeholder_date": "YYYY-MM-DD (optional)",
-  "form.placeholder_required_date": "YYYY-MM-DD",
+  "form.placeholder_date": "DD.MM.YYYY (optional)",
+  "form.placeholder_required_date": "DD.MM.YYYY",
   "form.placeholder_notes": "Optional note",
   "read.hint": "AI analysis reads the document text automatically before analyzing — here you can review it, copy it or read it again. Text extraction (OCR) is required for Świstak to work correctly.",
   "read.placeholder": "Extracted document text will appear here. Reading does not change the original PDF.",
@@ -209,7 +209,7 @@
   "validation.valid": "Format valid — verify against PDF",
   "validation.account": "Invalid account number (NRB/IBAN or checksum). Check against the original bill.",
   "validation.category": "Category not available in Świstak",
-  "validation.date": "Expected date YYYY-MM-DD",
+  "validation.date": "A date in DD.MM.YYYY format is required",
   "validation.currency": "Only PLN is supported",
   "validation.currency_missing": "Currency not confirmed as PLN",
   "validation.period": "Period start is later than period end",
@@ -734,5 +734,9 @@
   "category_prompt.hint": "Choose a default or custom category from the list, or add a new one. Once you save this supplier's template, later invoices get the category automatically.",
   "category_prompt.ai_mark": "  (AI proposal)",
   "category_prompt.assign": "Assign",
-  "category_prompt.later": "Later"
+  "category_prompt.later": "Later",
+  "validation.date_from_evidence": "The model gave a different date than in its own evidence — Świstak copied the date from the evidence. Check the PDF.",
+  "validation.date_from_evidence.short": "Date from evidence — review",
+  "validation.period_sale_date": "The sale date is not a billing period boundary — look for “Okres rozliczeniowy” or “za okres” (often on a later page).",
+  "validation.period_sale_date.short": "This is the sale date"
 }
