@@ -127,12 +127,39 @@ def znajdz_dowod(dowod: str, tekst: str) -> Potwierdzenie | None:
     for metoda, _, tresc in segmenty:
         if tolerancyjny and tolerancyjny in tresc:
             return Potwierdzenie("tolerancyjny", metoda, tolerancyjny)
-    if len(tolerancyjny) < MIN_DLUGOSC_PRZYBLIZONA:
-        return None
+    if len(tolerancyjny) >= MIN_DLUGOSC_PRZYBLIZONA:
+        for metoda, _, tresc in segmenty:
+            wynik, okno = _najlepsze_okno(tolerancyjny, tresc)
+            if wynik >= PROG_PODOBIENSTWA:
+                return Potwierdzenie("przyblizony", metoda, okno)
     for metoda, _, tresc in segmenty:
-        wynik, okno = _najlepsze_okno(tolerancyjny, tresc)
-        if wynik >= PROG_PODOBIENSTWA:
-            return Potwierdzenie("przyblizony", metoda, okno)
+        okno = _dowod_rozdzielony(tolerancyjny, tresc)
+        if okno is not None:
+            return Potwierdzenie("rozdzielony", metoda, okno)
+    return None
+
+
+ODLEGLOSC_CZESCI = 250
+
+
+def _dowod_rozdzielony(dowod: str, tekst: str) -> str | None:
+    """Etykieta i wartość rozdzielone w warstwie PDF (np. kwota w grafice).
+
+    Wszystkie fragmenty z cyframi muszą wystąpić dokładnie, a co najmniej
+    połowa słów etykiety — w pobliżu (± ODLEGLOSC_CZESCI znaków).
+    """
+    liczby = re.findall(r"\d[\d./-]*\d|\d", dowod)
+    slowa = re.findall(r"[^\W\d_]{4,}", dowod)
+    if not liczby or not slowa:
+        return None
+    kotwica = max(liczby, key=len)
+    start = tekst.find(kotwica)
+    while start >= 0:
+        okno = tekst[max(0, start - ODLEGLOSC_CZESCI):start + len(kotwica) + ODLEGLOSC_CZESCI]
+        if (all(x in okno for x in liczby)
+                and sum(x in okno for x in slowa) * 2 >= len(slowa)):
+            return okno
+        start = tekst.find(kotwica, start + 1)
     return None
 
 
@@ -355,7 +382,8 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
             if pelna is not None:
                 wartosc, poprawiono_z_dowodu = pelna, True
         potwierdzenie = None
-        if nazwa not in potwierdzone_recznie:
+        # Kategoria to ocena znaczenia, nie cytat: wybiera ją użytkownik.
+        if nazwa not in potwierdzone_recznie and nazwa != "kategoria_sugerowana":
             potwierdzenie = znajdz_dowod(dowod or "", tekst)
             if potwierdzenie is None:
                 powod = ("Dowód z obrazu niepotwierdzony przez OCR — sprawdź w PDF"
@@ -394,7 +422,8 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
                     raise ValueError(pomylka)
             # Przy dopasowaniu przybliżonym wartość musi wystąpić także
             # w znalezionym fragmencie odczytu — nie tylko w cytacie modelu.
-            if (potwierdzenie is not None and potwierdzenie.poziom == "przyblizony"
+            if (potwierdzenie is not None
+                    and potwierdzenie.poziom in ("przyblizony", "rozdzielony")
                     and nazwa != "kategoria_sugerowana"
                     and not _wartosc_jest_w_dowodzie(nazwa, wartosc, potwierdzenie.fragment)):
                 raise ValueError("Wartość niezgodna z fragmentem źródłowym")
@@ -406,6 +435,8 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
                 komunikat = "Potwierdzone tylko przez OCR modelu AI — sprawdź w PDF"
             elif potwierdzenie is not None and potwierdzenie.poziom == "przyblizony":
                 komunikat = "Dowód zgodny z OCR w przybliżeniu — sprawdź w PDF"
+            elif potwierdzenie is not None and potwierdzenie.poziom == "rozdzielony":
+                komunikat = "Dowód znaleziony w tekście w częściach — sprawdź w PDF"
             else:
                 komunikat = "Format poprawny — zweryfikuj z PDF"
             odpowiedzi[nazwa] = OcenaPola(wartosc, dowod, True, komunikat)

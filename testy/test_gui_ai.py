@@ -107,6 +107,13 @@ class TestInterfejsAI(unittest.TestCase):
                 self.assertTrue(analiza.btn_przenies.isEnabled())
                 self.assertIsNone(rejestr.rachunek(dokument_id))
 
+                # Kategorię wybiera człowiek: propozycja AI nie jest zatwierdzona.
+                self.assertFalse(analiza._analiza.oceny["kategoria_sugerowana"].poprawne)
+                lista = analiza.wybor_kategorii_ai
+                self.assertIsNotNone(lista)
+                self.assertEqual(lista.currentData(), "Gaz")  # propozycja AI zaznaczona
+                analiza._wybrano_kategorie(lista.findData("Gaz"))
+                self.assertTrue(analiza._analiza.oceny["kategoria_sugerowana"].poprawne)
                 with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
                     analiza.btn_przenies.click()
                 self.assertFalse(formularz.ed_dostawca.text())

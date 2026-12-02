@@ -711,5 +711,18 @@
   "validation.name_from_evidence": "The model gave an abbreviation or logo text — Świstak copied the full company name from the evidence. Check the PDF.",
   "validation.name_from_evidence.short": "Name from evidence — review",
   "validation.amount_format": "The amount must look like 123.45 (at most 2 decimal places).",
-  "validation.amount_format.short": "Bad amount format"
+  "validation.amount_format.short": "Bad amount format",
+  "ai.category_placeholder": "— choose a category —",
+  "ai.category_add": "➕ Add a new category…",
+  "ai.category_tip": "Choose this invoice's category. The AI proposal is only a hint — for later invoices from this supplier the template will remember it.",
+  "validation.split": "The label and the value are separate in the document text (e.g. the amount is in a graphic) — check the PDF.",
+  "validation.split.short": "Matches in parts — review",
+  "validation.category_choose": "This is only an AI proposal. Choose a category from the list to confirm it.",
+  "validation.category_choose.short": "Choose or confirm",
+  "validation.category_missing": "Choose a category from the list or add a new one.",
+  "validation.category_missing.short": "Choose a category",
+  "validation.category_user": "Category chosen by you.",
+  "validation.category_user.short": "Chosen by you",
+  "validation.category_template": "The category comes from this supplier's approved template — review.",
+  "validation.category_template.short": "From template — review"
 }

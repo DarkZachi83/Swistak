@@ -162,6 +162,116 @@ class TestAnalizaZAutomatycznymOdczytem(unittest.TestCase):
         self.assertIn("nagłówek faktury", komorka.toolTip())
 
 
+    def _wynik_z_kategoria(self, kategoria):
+        oceny = {p: OcenaPola(None, None, False, "Brak danych — uzupełnij ręcznie") for p in POLA}
+        oceny["kategoria_sugerowana"] = OcenaPola(kategoria, None, bool(kategoria),
+                                                  "Format poprawny — zweryfikuj z PDF")
+        analiza = self.kreator.analiza
+        analiza._dokument_id = self.kreator.aktualny_dokument_id
+        analiza._analiza_gotowa(self.kreator.aktualny_dokument_id,
+                                AnalizaModelu("demo", oceny, "obraz"))
+        return analiza
+
+    def test_kategoria_wymaga_wyboru_uzytkownika(self):
+        analiza = self._wynik_z_kategoria("Gaz")
+        ocena = analiza._analiza.oceny["kategoria_sugerowana"]
+        self.assertFalse(ocena.poprawne)
+        self.assertIn("wybierz", ocena.komunikat.casefold())
+        lista = analiza.wybor_kategorii_ai
+        nazwy = [lista.itemText(i) for i in range(lista.count())]
+        self.assertIn("Gaz", nazwy)
+        self.assertIn("Dodaj nową", nazwy[-1])
+        self.assertEqual(lista.currentData(), "Gaz")
+        analiza._wybrano_kategorie(lista.findData("Prąd") if lista.findData("Prąd") >= 0
+                                   else lista.findData("Gaz"))
+        ocena = analiza._analiza.oceny["kategoria_sugerowana"]
+        self.assertTrue(ocena.poprawne)
+        self.assertEqual(ocena.komunikat, "Kategoria wybrana przez Ciebie")
+
+    def test_brak_propozycji_pokazuje_pusty_wybor(self):
+        analiza = self._wynik_z_kategoria(None)
+        self.assertEqual(analiza.wybor_kategorii_ai.currentIndex(), 0)
+        self.assertEqual(analiza._analiza.oceny["kategoria_sugerowana"].komunikat,
+                         "Wybierz kategorię z listy")
+
+    def test_dodaj_nowa_otwiera_okno_kategorii(self):
+        analiza = self._wynik_z_kategoria("Gaz")
+        with patch.object(self.kreator, "_dodaj_kategorie") as okno:
+            analiza.wybor_kategorii.disconnect()
+            analiza.wybor_kategorii.connect(okno)
+            lista = analiza.wybor_kategorii_ai
+            analiza._wybrano_kategorie(lista.count() - 1)
+        okno.assert_called_once()
+        self.assertFalse(analiza._analiza.oceny["kategoria_sugerowana"].poprawne)
+
+    def test_kategoria_z_zatwierdzonego_wzorca(self):
+        self.kreator.analiza._aktywny_wzorzec = {"category": "Gaz"}
+        analiza = self._wynik_z_kategoria("Inne")
+        ocena = analiza._analiza.oceny["kategoria_sugerowana"]
+        self.assertTrue(ocena.poprawne)
+        self.assertEqual(ocena.wartosc, "Gaz")
+        self.assertIn("wzorca", ocena.komunikat)
+
+
+class TestWarstwaTekstowaIDowodRozdzielony(unittest.TestCase):
+    SMIECI = ("Numer klienta: 12345\n"
+              + "(cid:101)(cid:102) " * 300 + "\n"
+              + "O P ul G d . b J N a io iG n r a c O a K : b a r z \n"
+              + "Termin płatności: 20.03.2026")
+
+    def test_czyszczenie_cid_i_rozbitych_wierszy(self):
+        from uslugi.odczyt_pdf import PROG_SMIECI, oczysc_warstwe_tekstowa
+
+        czysty, udzial = oczysc_warstwe_tekstowa(self.SMIECI)
+        self.assertNotIn("cid:", czysty)
+        self.assertNotIn("O P ul G", czysty)
+        self.assertIn("Numer klienta: 12345", czysty)
+        self.assertIn("Termin płatności: 20.03.2026", czysty)
+        self.assertGreater(udzial, PROG_SMIECI)
+        self.assertEqual(oczysc_warstwe_tekstowa("Zwykły czytelny tekst faktury")[1], 0.0)
+
+    def test_nieczytelna_warstwa_idzie_do_ocr(self):
+        from PIL import Image
+        from uslugi.odczyt_pdf import odczytaj_pdf
+
+        with tempfile.TemporaryDirectory() as folder:
+            pdf = Path(folder) / "syntetyczny.pdf"
+            Image.new("RGB", (300, 400), "white").save(pdf)
+            with patch("pdfplumber.page.Page.extract_text", return_value=self.SMIECI), \
+                    patch("uslugi.odczyt_pdf._uruchom_ocr",
+                          return_value="Wartość do zapłaty: 87,40 zł (OCR)") as ocr:
+                wynik = odczytaj_pdf(pdf)
+            ocr.assert_called_once()
+            self.assertEqual(wynik.strony[0].metoda, "ocr")
+            # Bez działającego OCR zostaje oczyszczony tekst, a nie śmieci.
+            with patch("pdfplumber.page.Page.extract_text", return_value=self.SMIECI), \
+                    patch("uslugi.odczyt_pdf._uruchom_ocr", return_value=""):
+                wynik = odczytaj_pdf(pdf)
+            self.assertEqual(wynik.strony[0].metoda, "tekst")
+            self.assertNotIn("cid:", wynik.tekst_dla_llm)
+
+    def test_kwota_rozdzielona_od_etykiety(self):
+        from uslugi.analiza_llm import znajdz_dowod
+
+        tekst = ("Łącznie do zapłaty:\nBieżąca faktura 87,40 zł\nOdsetki 0,00 zł\n"
+                 "87,40 zł\nTermin płatności: 20.03.2026")
+        wynik = {p: {"wartosc": None, "dowod": None} for p in POLA}
+        wynik["kwota_do_zaplaty"] = {"wartosc": "87,40", "dowod": "Łącznie do zapłaty: 87,40 zł"}
+        wynik["waluta"] = {"wartosc": "PLN", "dowod": "87,40 zł"}
+        ocena = ocena_json(wynik, tekst, ["Gaz"], obraz=True)["kwota_do_zaplaty"]
+        self.assertTrue(ocena.poprawne)
+        self.assertIn("w częściach", ocena.komunikat)
+        self.assertIsNone(znajdz_dowod("Łącznie do zapłaty: 87,49 zł", tekst))
+        self.assertIsNone(znajdz_dowod("Razem do zapłaty: 87,40 zł", "Wpłata 87,40 zł"))
+
+    def test_kategoria_nie_wymaga_dowodu_w_tekscie(self):
+        wynik = {p: {"wartosc": None, "dowod": None} for p in POLA}
+        wynik["kategoria_sugerowana"] = {"wartosc": "Gaz", "dowod": None}
+        self.assertTrue(ocena_json(wynik, "", ["Gaz"])["kategoria_sugerowana"].poprawne)
+        wynik["kategoria_sugerowana"] = {"wartosc": "Kosmos", "dowod": None}
+        self.assertFalse(ocena_json(wynik, "", ["Gaz"])["kategoria_sugerowana"].poprawne)
+
+
 class TestWalidacjaPolskichFaktur(unittest.TestCase):
     def ocen(self, **pola):
         wynik = {p: {"wartosc": None, "dowod": None} for p in POLA}

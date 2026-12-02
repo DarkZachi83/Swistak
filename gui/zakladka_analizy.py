@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt, QThreadPool, Signal, Slot
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
+    QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
     QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem,
     QTabWidget, QVBoxLayout, QWidget,
 )
@@ -16,7 +16,7 @@ from gui.analiza_worker import ZadanieAnalizy
 from gui.dialog_wzorca import zaakceptuj_wzorzec
 from gui.uklad import Siatka
 from i18n import t
-from uslugi.analiza_llm import AnalizaModelu, ETYKIETY, POLA, ocena_json
+from uslugi.analiza_llm import AnalizaModelu, ETYKIETY, OcenaPola, POLA, ocena_json
 from uslugi.dopasowanie_wzorca import Dopasowanie, dopasuj, zaproponuj_wzorzec
 from uslugi.propozycja_wzorca import zaproponuj_aktualizacje
 from uslugi.rachunki import RejestrRachunkow
@@ -71,6 +71,11 @@ class ZakladkaAnalizy(QWidget):
         "Dowód dotyczy daty sprzedaży, nie wystawienia": "validation.sale_date",
         "Dowód wskazuje inne pole niż to": "validation.wrong_label",
         "Pełna nazwa firmy przepisana z dowodu — sprawdź": "validation.name_from_evidence",
+        "Dowód znaleziony w tekście w częściach — sprawdź w PDF": "validation.split",
+        "Propozycja AI — wybierz kategorię z listy": "validation.category_choose",
+        "Wybierz kategorię z listy": "validation.category_missing",
+        "Kategoria wybrana przez Ciebie": "validation.category_user",
+        "Kategoria z zatwierdzonego wzorca — sprawdź": "validation.category_template",
         "Kwota musi mieć postać np. 123,45 (maksymalnie 2 miejsca po przecinku)": "validation.amount_format",
     }
     _AI_FIELDS = {
@@ -106,6 +111,9 @@ class ZakladkaAnalizy(QWidget):
         self._analiza_dokument_id: int | None = None
         self._aktualizuje_tabele_ai = False
         self._pola_potwierdzone_recznie: set[str] = set()
+        # Kategoria: wybiera użytkownik (lista w tabeli) albo zatwierdzony wzorzec.
+        self._kategoria_z_wzorca = False
+        self.wybor_kategorii_ai: QComboBox | None = None
         uklad = QVBoxLayout(self)
         uklad.setContentsMargins(10, 8, 10, 8)
         uklad.setSpacing(4)
@@ -424,6 +432,8 @@ class ZakladkaAnalizy(QWidget):
         self._analiza = None
         self._analiza_dokument_id = None
         self._pola_potwierdzone_recznie.clear()
+        self._kategoria_z_wzorca = False
+        self._usun_wybor_kategorii()
         self._aktualizuje_tabele_ai = True
         try:
             for r in range(len(POLA)):
@@ -451,6 +461,7 @@ class ZakladkaAnalizy(QWidget):
             potwierdzone_recznie=self._pola_potwierdzone_recznie,
             obraz=self._analiza.z_obrazu,
         )
+        oceny = self._ocena_kategorii(oceny)
         self._analiza = replace(self._analiza, oceny=oceny)
         self._aktualizuje_tabele_ai = True
         try:
@@ -602,9 +613,18 @@ class ZakladkaAnalizy(QWidget):
             self.stan_pracy_zmieniony.emit()
             return
         self._koniec_postepu_ai(True)
-        self._analiza = wynik
         self._analiza_dokument_id = dokument_id
         self._pola_potwierdzone_recznie.clear()
+        self._kategoria_z_wzorca = False
+        oceny = dict(wynik.oceny)
+        kategoria_wzorca = (self._aktywny_wzorzec or {}).get("category")
+        if kategoria_wzorca and kategoria_wzorca in self._nazwy_kategorii():
+            # Zatwierdzony wzorzec dostawcy zna kategorię — nie pytamy ponownie.
+            self._kategoria_z_wzorca = True
+            self._pola_potwierdzone_recznie.add("kategoria_sugerowana")
+            oceny["kategoria_sugerowana"] = OcenaPola(kategoria_wzorca, None, True, "")
+        wynik = replace(wynik, oceny=self._ocena_kategorii(oceny))
+        self._analiza = wynik
         ile = 0
         self._aktualizuje_tabele_ai = True
         try:
@@ -628,8 +648,79 @@ class ZakladkaAnalizy(QWidget):
             "ai.done_text_fallback" if wynik.zrodlo == "tekst_awaryjny" else "ai.done",
             model=wynik.model, count=ile, total=len(POLA),
         )
+        self._ustaw_wybor_kategorii()
         self.zakladki_ai.setCurrentIndex(0)
         self.stan_pracy_zmieniony.emit()
+
+    # --- kategoria wybierana przez użytkownika -------------------------
+    _DODAJ_KATEGORIE = "__dodaj__"
+
+    def _nazwy_kategorii(self) -> list[str]:
+        return [wiersz["nazwa"] for wiersz in self.rejestr.kategorie()]
+
+    def _ocena_kategorii(self, oceny: dict) -> dict:
+        """Kategoria to decyzja człowieka: propozycja AI wymaga wyboru z listy."""
+        pole = "kategoria_sugerowana"
+        ocena = oceny[pole]
+        if ocena.poprawne and self._kategoria_z_wzorca and pole in self._pola_potwierdzone_recznie:
+            komunikat, poprawne = "Kategoria z zatwierdzonego wzorca — sprawdź", True
+        elif ocena.poprawne and pole in self._pola_potwierdzone_recznie:
+            komunikat, poprawne = "Kategoria wybrana przez Ciebie", True
+        elif ocena.wartosc and ocena.poprawne:
+            komunikat, poprawne = "Propozycja AI — wybierz kategorię z listy", False
+        elif not ocena.wartosc:
+            komunikat, poprawne = "Wybierz kategorię z listy", False
+        else:
+            return oceny  # np. kategoria spoza listy — zostaw opis walidacji
+        return {**oceny, pole: OcenaPola(ocena.wartosc, ocena.dowod, poprawne, komunikat)}
+
+    def _usun_wybor_kategorii(self) -> None:
+        if self.wybor_kategorii_ai is not None:
+            self.tabela_ai.removeCellWidget(POLA.index("kategoria_sugerowana"), 1)
+            self.wybor_kategorii_ai = None
+
+    def _ustaw_wybor_kategorii(self) -> None:
+        """Lista rozwijana w wierszu Kategoria: domyślne i własne + „Dodaj nową…”."""
+        if self._analiza is None or self._analiza_dokument_id != self._dokument_id:
+            self._usun_wybor_kategorii()
+            return
+        wiersz = POLA.index("kategoria_sugerowana")
+        element = self.tabela_ai.item(wiersz, 1)
+        biezaca = element.text().strip() if element is not None else ""
+        lista = self.wybor_kategorii_ai
+        if lista is None:
+            lista = QComboBox()
+            lista.setObjectName("wyborKategoriiAI")
+            lista.activated.connect(self._wybrano_kategorie)
+            self.tabela_ai.setCellWidget(wiersz, 1, lista)
+            self.wybor_kategorii_ai = lista
+        lista.blockSignals(True)
+        try:
+            lista.clear()
+            lista.addItem(t("ai.category_placeholder"), "")
+            for nazwa in self._nazwy_kategorii():
+                lista.addItem(nazwa, nazwa)
+            lista.addItem(t("ai.category_add"), self._DODAJ_KATEGORIE)
+            indeks = lista.findData(biezaca) if biezaca and biezaca != "—" else 0
+            lista.setCurrentIndex(max(indeks, 0))
+            ocena = self._analiza.oceny["kategoria_sugerowana"]
+            lista.setToolTip(t("ai.category_tip") if not ocena.poprawne else biezaca)
+        finally:
+            lista.blockSignals(False)
+
+    @Slot(int)
+    def _wybrano_kategorie(self, indeks: int) -> None:
+        lista = self.wybor_kategorii_ai
+        if lista is None:
+            return
+        dane = lista.itemData(indeks)
+        if dane == self._DODAJ_KATEGORIE:
+            self.wybor_kategorii.emit()  # okno kategorii: wybór lub dodanie nowej
+            self._ustaw_wybor_kategorii()
+            return
+        if dane:
+            self._kategoria_z_wzorca = False
+            self.wprowadz_kategorie(dane)
 
     @Slot(int, str, object, bool)
     def _brak_wizji(self, dokument_id: int, model: str, zainstalowane, zablokowano: bool) -> None:
@@ -728,6 +819,7 @@ class ZakladkaAnalizy(QWidget):
             self._aktualizuje_tabele_ai = False
         self._pola_potwierdzone_recznie.add(pole)
         self._przelicz_sugestie_ai()
+        self._ustaw_wybor_kategorii()
 
     def resetuj_dokument(self) -> None:
         self.wyczysc_wynik()

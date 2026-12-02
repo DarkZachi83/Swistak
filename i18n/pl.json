@@ -711,5 +711,18 @@
   "validation.name_from_evidence": "Model podał skrót lub napis z logo — Świstak przepisał pełną nazwę firmy z dowodu. Sprawdź w PDF.",
   "validation.name_from_evidence.short": "Nazwa z dowodu — sprawdź",
   "validation.amount_format": "Kwota musi mieć postać np. 123,45 (maksymalnie 2 miejsca po przecinku).",
-  "validation.amount_format.short": "Zły format kwoty"
+  "validation.amount_format.short": "Zły format kwoty",
+  "ai.category_placeholder": "— wybierz kategorię —",
+  "ai.category_add": "➕ Dodaj nową kategorię…",
+  "ai.category_tip": "Wybierz kategorię tej faktury. Propozycja AI jest tylko podpowiedzią — przy kolejnych fakturach tego dostawcy kategorię zapamięta wzorzec.",
+  "validation.split": "Etykieta i wartość są w tekście dokumentu osobno (np. kwota w grafice) — sprawdź w PDF.",
+  "validation.split.short": "Zgodne w częściach — sprawdź",
+  "validation.category_choose": "To tylko propozycja AI. Wybierz kategorię z listy, aby ją zatwierdzić.",
+  "validation.category_choose.short": "Wybierz lub potwierdź",
+  "validation.category_missing": "Wybierz kategorię z listy albo dodaj nową.",
+  "validation.category_missing.short": "Wybierz kategorię",
+  "validation.category_user": "Kategoria wybrana przez Ciebie.",
+  "validation.category_user.short": "Wybrana przez Ciebie",
+  "validation.category_template": "Kategoria pochodzi z zatwierdzonego wzorca tego dostawcy — sprawdź.",
+  "validation.category_template.short": "Z wzorca — sprawdź"
 }
