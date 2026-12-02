@@ -46,16 +46,20 @@ class TestProcesFaktury(unittest.TestCase):
                     formularz = kreator.formularz
                     win.show()
                     self.app.processEvents()
-                    self.assertEqual(kreator.nawigacja.count(), 5)
-                    self.assertEqual(kreator.karty.count(), 5)
+                    # Odczyt PDF/OCR wykonuje Analiza AI (karta TEKST).
+                    self.assertEqual(kreator.nawigacja.count(), 4)
+                    self.assertEqual(kreator.karty.count(), 4)
                     self.assertEqual(
-                        [kreator.nawigacja.item(i).text() for i in range(5)],
-                        ["Odczyt PDF / skanu", "Analiza AI", "Edycja danych",
-                         "Faktura", "Dokumenty"]
+                        [kreator.nawigacja.item(i).text() for i in range(4)],
+                        ["Analiza AI", "Edycja danych", "Faktura", "Dokumenty"]
                     )
-                    self.assertEqual(kreator.karty.currentIndex(), kreator.ETAP_ODCZYT)
-                    self.assertEqual(kreator.analiza.tabela_ai.horizontalHeader().sectionResizeMode(2),
-                                     QHeaderView.ResizeMode.Stretch)
+                    self.assertEqual(kreator.karty.currentIndex(), kreator.ETAP_ANALIZA)
+                    # Szerokość każdej kolumny można zmieniać myszą.
+                    naglowek = kreator.analiza.tabela_ai.horizontalHeader()
+                    for kolumna in range(kreator.analiza.tabela_ai.columnCount()):
+                        self.assertEqual(naglowek.sectionResizeMode(kolumna),
+                                         QHeaderView.ResizeMode.Interactive)
+                    self.assertTrue(naglowek.stretchLastSection())
 
                     win.otworz_pdf(pdf)
                     document_id = kreator.aktualny_dokument_id
@@ -66,11 +70,11 @@ class TestProcesFaktury(unittest.TestCase):
                     with patch("gui.kreator_faktury.DialogQR") as dialog:
                         dialog.return_value.wybrana_platnosc = platnosc
                         dialog.return_value.exec.return_value = QDialog.DialogCode.Rejected
-                        kreator.odczyt.btn_odczytaj_qr.click()
+                        kreator.analiza.btn_qr.click()
                         self.assertEqual(formularz.stan().kwota, "")
                         self.assertEqual(formularz.stan().numer_konta, "")
                         dialog.return_value.exec.return_value = QDialog.DialogCode.Accepted
-                        kreator.odczyt.btn_odczytaj_qr.click()
+                        kreator.analiza.btn_qr.click()
                     self.assertEqual(kreator.karty.currentIndex(), kreator.ETAP_EDYCJA)
                     self.assertEqual(formularz.stan().kwota, "98,76")
                     self.assertEqual(formularz.stan().numer_konta, platnosc.numer_konta)
@@ -124,7 +128,7 @@ class TestProcesFaktury(unittest.TestCase):
                     formularz.ed_dostawca.setText("WYŁĄCZNIE SYNTETYCZNE")
                     formularz.ed_kwota.setText("12,34")
                     win.change_language("en")
-                    self.assertEqual(kreator.nawigacja.item(3).text(), "Invoice")
+                    self.assertEqual(kreator.nawigacja.item(2).text(), "Invoice")
                     self.assertEqual(kreator.nawigacja.currentRow(), kreator.ETAP_EDYCJA)
                     self.assertEqual(formularz.ed_dostawca.text(), "WYŁĄCZNIE SYNTETYCZNE")
                     self.assertEqual(formularz.ed_kwota.text(), "12,34")

@@ -1,5 +1,17 @@
 # Świstak — PROJECT_STATUS
 
+## Struktura faktury — krok (a): składniki (02.12.2026)
+
+Zaakceptowane przez użytkownika. Migracja 006 (`skladniki_rachunku`),
+ekstrakcja tabeli rozliczenia z tekstu dokumentu, kontrola sum
+(netto = Razem, netto+VAT = brutto, brutto vs do zapłaty), karta SKŁADNIKI
+w Analizie AI, zapis z fakturą, podsumowanie. Daty DD.MM.RRRR na ekranie.
+Dalej: (b) raty planów płatności, (c) statystyki składników.
+Po odbiorze: tabela składników najpierw z dokładnej warstwy PDF (akceptacja
+tylko przy sumie zgodnej z „Razem”), model jako zapas; dowód wieloliniowy;
+okno „Wynik analizy” (FAKTURA, SKŁADNIKI) otwierane po analizie.
+[Opis](docs/SKLADNIKI_FAKTURY.md).
+
 ## OCR lokalnym modelem i tryb hybrydowy analizy (02.12.2026)
 
 **Gałąź `feat/ocr-model-lokalny`, do odbioru przez PR.** Tekst odczytu trafia
@@ -10,6 +22,20 @@ dowodów toleruje różnice OCR, ale nie różne cyfry. Koszt obrazu w kontekśc
 zależy od modelu, a limit czasu AI jest ustawiany. Brak migracji SQLite.
 Testy: `testy/test_ocr_model_lokalny.py`, 409 testów OK lokalnie (Python 3.13).
 Pozostaje test z prawdziwą Ollamą. [Opis](docs/OCR_MODEL_LOKALNY.md).
+
+**Część 2 (po odbiorze z qwen3:8b):** modele tylko tekstowe nie dostają
+obrazów. Zerwane połączenie przy obrazach przełącza analizę na tekst.
+Myślenie modelu jest wyłączone podczas ekstrakcji. Poradnik dla
+początkujących „Wybrany model nie widzi obrazów” proponuje zainstalowane
+modele i polecenia instalacji dopasowane do pamięci RAM. Znacznik
+w Ustawieniach. Lista modeli w `uslugi/modele_wizji.json`.
+
+**Część 3 (decyzja użytkownika):** etap „Odczyt PDF / skanu” usunięty.
+Analiza AI sama odczytuje tekst (warstwa PDF / OCR), a **OCR jest wymagany**.
+Bez tekstu pojawia się poradnik instalacji Tesseracta lub OCR modelem.
+Karta TEKST w Analizie AI, QR i analiza zaznaczenia w karcie DANE.
+Walidacja: „zł” = PLN, kontrola pomylonych pól, krótkie oceny.
+Zasady do samouczka: [docs/SAMOUCZEK_NOTATKI.md](docs/SAMOUCZEK_NOTATKI.md).
 
 ## GUI — Dopracowanie i stabilizacja (16.11.2026)
 

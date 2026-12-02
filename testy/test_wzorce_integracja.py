@@ -187,7 +187,8 @@ class TestInterfejsWzorcow(unittest.TestCase):
                     self.assertEqual(analiza._dopasowanie_wzorca.poziom, "automatic")
                     self.assertEqual(analiza._aktywny_wzorzec["revision"], 2)
                     with patch("gui.zakladka_analizy.QThreadPool.globalInstance") as pool:
-                        analiza.uruchom()
+                        # Tekst jest już odczytany: analiza bez ponownego OCR.
+                        analiza.uruchom(po_odczycie=True)
                         pool.return_value.start.assert_called_once()
                         job = pool.return_value.start.call_args.args[0]
                         self.assertEqual(job.wzorzec["template_id"],

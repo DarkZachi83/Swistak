@@ -6,6 +6,7 @@ do Ollamy. Nie dopasowuje kwot, terminów ani dostawców za pomocą reguł.
 """
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,6 +83,36 @@ class WynikOdczytu:
     @property
     def czy_pusty(self) -> bool:
         return not any(s.tekst.strip() for s in self.strony)
+
+
+_CID = re.compile(r"\(cid:\d+\)\s?")
+_SKLEJONE_DATY = re.compile(r"(\d{2}\.\d{2}\.\d{4})(?=\d{2}\.\d{2}\.\d{4})")
+PROG_SMIECI = 0.3  # udział usuniętych znaków, od którego strona idzie do OCR
+# Znacznik uzupełnienia OCR po dokładnej warstwie tekstowej tej samej strony.
+ZNACZNIK_UZUPELNIENIA_OCR = "[UZUPEŁNIENIE OCR — może zawierać błędy odczytu]"
+
+
+def oczysc_warstwe_tekstowa(tekst: str) -> tuple[str, float]:
+    """Usuń artefakty warstwy PDF; zwróć (tekst, udział usuniętych znaków).
+
+    * ``(cid:123)`` — glify czcionek bez mapowania na znaki,
+    * wiersze z obróconego tekstu, rozbite na pojedyncze litery
+      („O P ul G d . b J N a io …”).
+    Nie zmienia treści czytelnych wierszy.
+    """
+    if not tekst:
+        return "", 0.0
+    # Sklejone daty z kolumn tabeli („01.09.202531.10.2025”) → dwie daty.
+    tekst = _SKLEJONE_DATY.sub(r"\1 ", tekst)
+    bez_cid = _CID.sub("", tekst)
+    wiersze = []
+    for wiersz in bez_cid.splitlines():
+        tokeny = wiersz.split()
+        if len(tokeny) >= 12 and sum(len(x) == 1 for x in tokeny) / len(tokeny) > 0.6:
+            continue
+        wiersze.append(wiersz.rstrip())
+    czysty = "\n".join(wiersze).strip()
+    return czysty, 1 - len(czysty) / max(len(tekst.strip()), 1)
 
 
 def _sprawdz_anulowanie(przerwij: threading.Event | None) -> None:
@@ -252,9 +283,25 @@ def odczytaj_pdf(
                     raise BladOdczytu(
                         f"Nie udało się przeczytać warstwy tekstowej strony {numer + 1}"
                     ) from blad
+                tekst, smieci = oczysc_warstwe_tekstowa(tekst)
                 # Nieliczne znaki mogą pochodzić np. ze stopki zeskanowanej strony.
                 prog = 4 if obszar else 15
                 metoda = "tekst" if len(tekst) >= prog else "brak"
+                if metoda == "tekst" and smieci >= PROG_SMIECI and z_ocr:
+                    # Warstwa w dużej części nieczytelna (np. obrócone blankiety).
+                    # Czytelne wiersze warstwy PDF są DOKŁADNE (cyfry kont, kwot),
+                    # więc zostają; OCR jest tylko oznaczonym uzupełnieniem.
+                    _sprawdz_anulowanie(przerwij)
+                    try:
+                        tekst_ocr, metoda_ocr = ocr_strony(numer, prog)
+                    except OdczytAnulowany:
+                        raise
+                    except BladOdczytu:
+                        tekst_ocr = ""
+                    if len(tekst_ocr) >= prog:
+                        tekst = (f"{tekst}\n\n{ZNACZNIK_UZUPELNIENIA_OCR}\n{tekst_ocr}"
+                                 if len(tekst) >= prog else tekst_ocr)
+                        metoda = ("tekst_" if len(tekst) > len(tekst_ocr) else "") + metoda_ocr
                 if metoda == "brak" and z_ocr:
                     _sprawdz_anulowanie(przerwij)
                     tekst_ocr, metoda_ocr = ocr_strony(numer, prog)

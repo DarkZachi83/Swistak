@@ -61,8 +61,16 @@ def _klucz_faktury(wartosc: str) -> str:
     return " ".join(wartosc.split()).casefold()
 
 
+_WALUTA_KWOTY = re.compile(
+    r"^(?:pln|zł|zl)\s*|\s*(?:pln|zł\.?|zl\.?|złotych|złote|złoty)$", re.IGNORECASE,
+)
+
+
 def kwota_na_grosze(tekst: str) -> int:
-    znormalizowana = tekst.strip().replace("\u00a0", "").replace(" ", "")
+    """Kwota w groszach; dopuszcza oznaczenie waluty PLN/zł przed lub po liczbie."""
+    znormalizowana = tekst.strip().replace("\u00a0", " ")
+    znormalizowana = _WALUTA_KWOTY.sub("", znormalizowana).strip()
+    znormalizowana = znormalizowana.replace(" ", "")
     if not re.fullmatch(r"\d{1,12}(?:[,.]\d{1,2})?", znormalizowana):
         raise ValueError("Kwota musi mieć postać np. 123,45 (maksymalnie 2 miejsca po przecinku)")
     return int(Decimal(znormalizowana.replace(",", ".")) * 100)
@@ -94,6 +102,32 @@ class RejestrRachunkow:
         """Otwórz bazę z tego samego katalogu po podmianie lub jej cofnięciu."""
         self.zamknij()
         self._otworz()
+
+    def _zapisz_skladniki(self, rachunek_id: int, skladniki: list) -> None:
+        """Wewnątrz transakcji: zastąp składniki faktury."""
+        self.db.execute("DELETE FROM skladniki_rachunku WHERE rachunek_id = ?", (rachunek_id,))
+        for lp, s in enumerate(skladniki, 1):
+            self.db.execute(
+                "INSERT INTO skladniki_rachunku(rachunek_id, lp, nazwa, okres_od, okres_do, "
+                "ilosc, jednostka, cena_netto, stawka_vat, netto_grosze, szczegoly) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (rachunek_id, lp, s.nazwa, s.okres_od, s.okres_do, s.ilosc, s.jednostka,
+                 s.cena_netto, s.stawka_vat, int(s.netto_grosze), s.szczegoly),
+            )
+
+    def skladniki(self, dokument_id: int) -> list:
+        """Zapisane składniki faktury dokumentu (puste, gdy brak)."""
+        from uslugi.skladniki import Skladnik
+
+        wiersze = self.db.execute(
+            "SELECT s.* FROM skladniki_rachunku s JOIN rachunki r ON r.id = s.rachunek_id "
+            "WHERE r.dokument_id = ? ORDER BY s.lp", (dokument_id,),
+        ).fetchall()
+        return [Skladnik(nazwa=w["nazwa"], netto_grosze=w["netto_grosze"],
+                         okres_od=w["okres_od"], okres_do=w["okres_do"], ilosc=w["ilosc"],
+                         jednostka=w["jednostka"], cena_netto=w["cena_netto"],
+                         stawka_vat=w["stawka_vat"], szczegoly=w["szczegoly"])
+                for w in wiersze]
 
     def _otworz(self) -> None:
         # Awaria między zmianą nazw przy przywracaniu mogłaby sprawić, że
@@ -377,8 +411,15 @@ class RejestrRachunkow:
     def zapisz_rachunek(self, dane: DaneRachunku, *,
                         nadpisz_id: int | None = None,
                         expected_version: int | None = None,
-                        potwierdz_korekte_oplaconej: bool = False) -> int:
-        """Nowy zapis bez zgody; zastąpienie tylko wskazanego ID po potwierdzeniu."""
+                        potwierdz_korekte_oplaconej: bool = False,
+                        skladniki: list | None = None) -> int:
+        """Nowy zapis bez zgody; zastąpienie tylko wskazanego ID po potwierdzeniu.
+
+        ``skladniki``: lista ``uslugi.skladniki.Skladnik`` zapisywana w tej samej
+        transakcji (zastępuje poprzednie). ``None`` — składniki bez zmian.
+        """
+        if skladniki is not None and len(skladniki) > 60:
+            raise ValueError("Za dużo składników faktury (maks. 60)")
         dostawca = " ".join(dane.dostawca.split())
         if not dostawca or len(dostawca) > 200:
             raise ValueError("Dostawca jest wymagany (maks. 200 znaków)")
@@ -472,6 +513,8 @@ class RejestrRachunkow:
                 "INSERT INTO pozycje_rachunku(rachunek_id, kategoria_id, kwota_grosze) "
                 "VALUES (?, ?, ?)", (rachunek_id, dane.kategoria_id, kwota),
             )
+            if skladniki is not None:
+                self._zapisz_skladniki(rachunek_id, skladniki)
             aktualny = self.db.execute(
                 "SELECT * FROM rachunki WHERE id=?", (rachunek_id,)
             ).fetchone()

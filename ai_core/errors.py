@@ -23,6 +23,19 @@ class VisionRejected(ModelUnavailable):
     code = "vision_rejected"
 
 
+class ModelWithoutVision(VisionRejected):
+    """Ollama deklaruje, że model nie obsługuje obrazów — nic nie wysłano."""
+
+    code = "model_without_vision"
+
+    def __init__(self, model_id: str):
+        super().__init__(
+            f"Model „{model_id}” rozumie tylko tekst i nie odczyta obrazu "
+            "faktury. Wybierz model, który obsługuje obrazy."
+        )
+        self.model_id = model_id
+
+
 class InvalidResponse(AICoreError):
     code = "invalid_response"
 
@@ -33,8 +46,7 @@ class ExtractionContextExceeded(InvalidResponse):
     def __init__(self):
         super().__init__(
             "Tekst nie mieści się w kontekście modelu. "
-            "Zaznacz krótszy obszar PDF i wybierz „Odczytaj zaznaczenie”, "
-            "a następnie ponów analizę."
+            "Zaznacz potrzebny fragment PDF i kliknij „Analizuj zaznaczony fragment”."
         )
 
 

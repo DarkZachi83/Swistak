@@ -168,8 +168,9 @@ class TestKorektaAIWInterfejsie(unittest.TestCase):
                                     & Qt.ItemFlag.ItemIsEditable)
                     self.assertFalse(analiza.tabela_ai.item(row_date, 2).flags()
                                      & Qt.ItemFlag.ItemIsEditable)
+                    # Daty na ekranie jak na fakturze: DD.MM.RRRR.
                     self.assertEqual(analiza.tabela_ai.item(row_date, 1).text(),
-                                     "2026-11-03")
+                                     "03.11.2026")
                     self.assertFalse(analiza._analiza.oceny["kategoria_sugerowana"].poprawne)
                     self.assertIsNone(db.rachunek(document_id))
 
@@ -181,7 +182,7 @@ class TestKorektaAIWInterfejsie(unittest.TestCase):
                                       return_value=QMessageBox.StandardButton.Yes):
                         analiza._potwierdz_pole_ai()
                     self.assertTrue(analiza._analiza.oceny["data_wystawienia"].poprawne)
-                    self.assertEqual(analiza.tabela_ai.item(row_date, 1).text(), "2026-11-04")
+                    self.assertEqual(analiza.tabela_ai.item(row_date, 1).text(), "04.11.2026")
 
                     # Nowa kategoria zdefiniowana przez użytkownika na ekranie AI.
                     kreator.karty.setCurrentIndex(kreator.ETAP_ANALIZA)
@@ -205,7 +206,7 @@ class TestKorektaAIWInterfejsie(unittest.TestCase):
                                       return_value=QMessageBox.StandardButton.Yes):
                         analiza._przenies_sugestie()
                     self.assertEqual(kreator.karty.currentIndex(), kreator.ETAP_EDYCJA)
-                    self.assertEqual(formularz.ed_wystawiono.text(), "2026-11-04")
+                    self.assertEqual(formularz.ed_wystawiono.text(), "04.11.2026")
                     self.assertEqual(formularz.ed_dostawca.text(),
                                      "Firma Testowa Sieć DEMO")
                     self.assertEqual(formularz.ed_kwota.text(), "77,50")

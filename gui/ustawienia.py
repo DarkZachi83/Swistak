@@ -2,7 +2,7 @@
 """Osadzony formularz konfiguracji modeli z jawnym zapisem zmian."""
 from __future__ import annotations
 
-from PySide6.QtCore import QThreadPool, Slot
+from PySide6.QtCore import QThreadPool, QTimer, Slot
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGroupBox,
     QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSpinBox,
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 
 from gui.dialog_modele_lokalne import DialogModeleLokalne
 from gui.modele_worker import ZadanieListyOllama
+from gui.poradnik_worker import ZadanieListyWizji, ZadanieWizjiModelu
 from i18n import t
 from ustawienia import AI_TIMEOUT_RANGE, DEFAULTS, OCR_ENGINES, SPECIALIST_ROLES
 
@@ -59,6 +60,25 @@ class Ustawienia(QWidget):
         self.status.setObjectName("ustawieniaStatusModeli")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        # Znacznik dla początkujących: czy model odczyta skan faktury.
+        self._wizja: dict[str, object] = {}
+        self._sprawdzane: set[str] = set()
+        self._zadania_wizji: list = []
+        self.wizja_modelu = QLabel()
+        self.wizja_modelu.setObjectName("ustawieniaWizjaModelu")
+        self.wizja_modelu.setWordWrap(True)
+        self.btn_jakie_modele = QPushButton()
+        self.btn_jakie_modele.setObjectName("ustawieniaJakieModele")
+        self.btn_jakie_modele.clicked.connect(self._pokaz_poradnik)
+        wiersz_wizji = QHBoxLayout()
+        wiersz_wizji.addWidget(self.wizja_modelu, 1)
+        wiersz_wizji.addWidget(self.btn_jakie_modele)
+        layout.addLayout(wiersz_wizji)
+        self._timer_wizji = QTimer(self)
+        self._timer_wizji.setSingleShot(True)
+        self._timer_wizji.setInterval(500)
+        self._timer_wizji.timeout.connect(self._sprawdz_wizje)
+        self.model.currentTextChanged.connect(lambda _tekst: self._odswiez_wizje())
 
         layout.addWidget(self._etykieta("settings.model_scan_dir"))
         self.katalog_modeli = QLineEdit()
@@ -99,6 +119,11 @@ class Ustawienia(QWidget):
         self.model_ocr.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.model_ocr.setMinimumContentsLength(22)
         ocr.addRow(self._etykieta("settings.ocr.model"), self.model_ocr)
+        self.wizja_ocr = QLabel()
+        self.wizja_ocr.setObjectName("ustawieniaWizjaOCR")
+        self.wizja_ocr.setWordWrap(True)
+        ocr.addRow(self.wizja_ocr)
+        self.model_ocr.currentIndexChanged.connect(lambda _i: self._odswiez_wizje())
         self.limit_czasu = QSpinBox()
         self.limit_czasu.setObjectName("ustawieniaLimitCzasuAI")
         self.limit_czasu.setRange(*AI_TIMEOUT_RANGE)
@@ -124,6 +149,76 @@ class Ustawienia(QWidget):
         outer_layout.addWidget(self.buttons)
         self.przetlumacz()
 
+    # --- znacznik obsługi obrazów -------------------------------------
+    def _model_ocr_efektywny(self) -> str:
+        return (self.model_ocr.currentData() or self.model.currentText()).strip()
+
+    def _odswiez_wizje(self) -> None:
+        self._pokaz_wizje()
+        self._timer_wizji.start()
+
+    def _sprawdz_wizje(self) -> None:
+        for nazwa in {self.model.currentText().strip(), self._model_ocr_efektywny()}:
+            if not nazwa or nazwa in self._wizja or nazwa in self._sprawdzane:
+                continue
+            self._sprawdzane.add(nazwa)
+            zadanie = ZadanieWizjiModelu(nazwa)
+            zadanie.sygnaly.gotowe.connect(self._wizja_gotowa)
+            self._zadania_wizji.append(zadanie)
+            QThreadPool.globalInstance().start(zadanie)
+
+    @Slot(str, object)
+    def _wizja_gotowa(self, nazwa: str, wynik) -> None:
+        self._sprawdzane.discard(nazwa)
+        self._zadania_wizji = [z for z in self._zadania_wizji if z.model != nazwa]
+        if wynik is not None:  # „nie wiadomo” sprawdzimy ponownie później
+            self._wizja[nazwa] = wynik
+        else:
+            self._wizja.pop(nazwa, None)
+        self._pokaz_wizje(nieznane={nazwa} if wynik is None else set())
+
+    def _tekst_wizji(self, nazwa: str, nieznane: set[str]) -> str:
+        if not nazwa:
+            return ""
+        if nazwa in self._wizja:
+            klucz = "settings.vision_yes" if self._wizja[nazwa] else "settings.vision_no"
+        elif nazwa in nieznane:
+            klucz = "settings.vision_unknown"
+        else:
+            klucz = "settings.vision_checking"
+        return t(klucz, model=nazwa)
+
+    def _pokaz_wizje(self, nieznane: set[str] | None = None) -> None:
+        nieznane = nieznane or set()
+        glowny = self.model.currentText().strip()
+        self.wizja_modelu.setText(self._tekst_wizji(glowny, nieznane))
+        ocr = self._model_ocr_efektywny()
+        self.wizja_ocr.setVisible(bool(ocr) and ocr != glowny)
+        self.wizja_ocr.setText(self._tekst_wizji(ocr, nieznane) if ocr != glowny else "")
+
+    def _pokaz_poradnik(self) -> None:
+        self.btn_jakie_modele.setEnabled(False)
+        zadanie = ZadanieListyWizji()
+        zadanie.sygnaly.gotowe.connect(self._otworz_poradnik)
+        self._zadanie_listy_wizji = zadanie
+        QThreadPool.globalInstance().start(zadanie)
+
+    @Slot(object)
+    def _otworz_poradnik(self, zainstalowane) -> None:
+        from gui.dialog_brak_wizji import otworz_poradnik
+
+        self.btn_jakie_modele.setEnabled(True)
+        self._zadanie_listy_wizji = None
+        zainstalowane = list(zainstalowane or [])
+        for nazwa in zainstalowane:
+            self._wizja[nazwa] = True
+        dialog = otworz_poradnik(self, self.model.currentText().strip(),
+                                 "informacja", zainstalowane)
+        if dialog.akcja == "uzyj" and dialog.wybrany_model:
+            self._dodaj_modele([dialog.wybrany_model])
+            self.model.setCurrentText(dialog.wybrany_model)
+            self._zastosuj()
+
     def _etykieta(self, klucz):
         label = QLabel()
         label.setWordWrap(True)
@@ -147,6 +242,8 @@ class Ustawienia(QWidget):
             )
         self.model_ocr.setItemText(0, t("settings.ocr.model_default"))
         self.limit_czasu.setSuffix(" s")
+        self.btn_jakie_modele.setText(t("settings.vision_help"))
+        self._pokaz_wizje()
         self.btn_wzorce.setText(t("patterns.manage"))
         self.buttons.button(QDialogButtonBox.StandardButton.Save).setText(t("settings.apply"))
         self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(t("settings.cancel"))
@@ -218,6 +315,7 @@ class Ustawienia(QWidget):
     def _modele_gotowe(self, names, error):
         self._zadanie = None
         self._dodaj_modele(names)
+        self._odswiez_wizje()
         if error:
             self._ustaw_status("settings.models_unavailable")
         elif names:

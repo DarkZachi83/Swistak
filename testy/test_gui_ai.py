@@ -107,6 +107,13 @@ class TestInterfejsAI(unittest.TestCase):
                 self.assertTrue(analiza.btn_przenies.isEnabled())
                 self.assertIsNone(rejestr.rachunek(dokument_id))
 
+                # Kategorię wybiera człowiek: propozycja AI nie jest zatwierdzona.
+                self.assertFalse(analiza._analiza.oceny["kategoria_sugerowana"].poprawne)
+                lista = analiza.wybor_kategorii_ai
+                self.assertIsNotNone(lista)
+                self.assertEqual(lista.currentData(), "Gaz")  # propozycja AI zaznaczona
+                analiza._wybrano_kategorie(lista.findData("Gaz"))
+                self.assertTrue(analiza._analiza.oceny["kategoria_sugerowana"].poprawne)
                 with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
                     analiza.btn_przenies.click()
                 self.assertFalse(formularz.ed_dostawca.text())
@@ -116,7 +123,8 @@ class TestInterfejsAI(unittest.TestCase):
                 self.assertEqual(kreator.karty.currentIndex(), kreator.ETAP_EDYCJA)
                 self.assertEqual(formularz.ed_dostawca.text(), "Zakład DEMO")
                 self.assertEqual(formularz.ed_kwota.text(), "189,50")
-                self.assertEqual(formularz.ed_termin.text(), "2026-12-01")
+                self.assertEqual(formularz.ed_termin.text(), "01.12.2026")
+                self.assertEqual(formularz.stan().termin, "2026-12-01")  # zapis: ISO
                 self.assertEqual(formularz.wybor_kategoria.currentData(), next(int(row["id"]) for row in rejestr.kategorie() if row["nazwa"] == "Gaz"))
                 self.assertIsNone(rejestr.rachunek(dokument_id))
                 formularz.ed_wystawiono.setText("2026-11-02")

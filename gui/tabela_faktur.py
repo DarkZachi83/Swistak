@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QHeaderView, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
@@ -13,7 +14,17 @@ from PySide6.QtWidgets import (
 from ai_core.hybrid import today_warsaw
 from gui.uklad import Siatka
 from i18n import category_name, t
+from uslugi.daty import data_na_ekran
+from uslugi.finanse import pilnosc_platnosci
 from uslugi.rachunki import RejestrRachunkow, grosze_na_kwote
+
+# Kolory pilności (półprzezroczyste — czytelne w ciemnym i jasnym motywie).
+KOLORY_PILNOSCI = {
+    "po_terminie": QColor(220, 53, 69, 110),   # czerwony: po terminie
+    "wkrotce": QColor(255, 193, 7, 100),        # żółty: dziś i kolejne 7 dni
+    "pozniej": QColor(40, 167, 69, 90),         # zielony: więcej niż 7 dni
+}
+PILNOSC_ROLE = Qt.ItemDataRole.UserRole + 7
 
 SORT_ROLE = Qt.ItemDataRole.UserRole + 1
 STATUS_ROLE = Qt.ItemDataRole.UserRole + 2
@@ -86,6 +97,10 @@ class TabelaFaktur(QWidget):
         filters.dodaj(self.btn_odswiez)
         layout.addWidget(filters)
 
+        self.legenda = QLabel()
+        self.legenda.setObjectName("legendaPilnosci")
+        self.legenda.setTextFormat(Qt.TextFormat.RichText)
+        layout.addWidget(self.legenda)
         self.tabela = QTableWidget(0, len(self.KOLUMNY))
         self.tabela.setObjectName("tabelaFaktur")
         self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -137,19 +152,21 @@ class TabelaFaktur(QWidget):
         header = self.tabela.horizontalHeader()
         sort_column, sort_order = header.sortIndicatorSection(), header.sortIndicatorOrder()
         rows = self.rejestr.faktury()
+        dzis = today_warsaw()
         self.tabela.setSortingEnabled(False)
         self.tabela.setRowCount(0)
         self.tabela.setRowCount(len(rows))
         for row, invoice in enumerate(rows):
             amount = int(invoice["kwota_grosze"])
             status = str(invoice["status"])
+            pilnosc = pilnosc_platnosci(status, invoice["termin_platnosci"], dzis)
             shown = (
                 str(invoice["dostawca"]), str(invoice["numer"] or "—"),
-                str(invoice["data_wystawienia"] or "—"),
-                str(invoice["termin_platnosci"] or "—"),
+                data_na_ekran(invoice["data_wystawienia"]) or "—",
+                data_na_ekran(invoice["termin_platnosci"]) or "—",
                 grosze_na_kwote(amount) + " " + t("invoices.currency"),
                 category_name(invoice["kategoria"]) if invoice["kategoria"] else "—",
-                t("form.status_paid" if status == "oplacony" else "form.status_due"),
+                self._opis_statusu(status, pilnosc, invoice["termin_platnosci"], dzis),
                 str(invoice["nazwa_zrodlowa"]),
             )
             keys = (
@@ -162,6 +179,11 @@ class TabelaFaktur(QWidget):
             for column, (value, key) in enumerate(zip(shown, keys)):
                 item = KomorkaFaktury(value)
                 item.setData(SORT_ROLE, key)
+                if pilnosc is not None:
+                    # Kolor całego wiersza + opis w kolumnie Status (nie tylko kolor).
+                    item.setBackground(QBrush(KOLORY_PILNOSCI[pilnosc]))
+                    item.setToolTip(t("invoices.urgency." + pilnosc))
+                    item.setData(PILNOSC_ROLE, pilnosc)
                 if column == 0:
                     item.setData(Qt.ItemDataRole.UserRole, int(invoice["dokument_id"]))
                     item.setData(STATUS_ROLE, status)
@@ -184,6 +206,19 @@ class TabelaFaktur(QWidget):
                     break
         self._filtruj()
         self._zmieniono_wybor()
+
+    @staticmethod
+    def _opis_statusu(status: str, pilnosc: str | None, termin: str | None, dzis: str) -> str:
+        if status == "oplacony":
+            return t("form.status_paid")
+        if pilnosc is None:
+            return t("form.status_due")
+        dni = (date.fromisoformat(termin) - date.fromisoformat(dzis)).days
+        if pilnosc == "po_terminie":
+            return t("invoices.status_overdue", days=-dni)
+        if dni == 0:
+            return t("invoices.status_today")
+        return t("invoices.status_in_days", days=dni)
 
     def _filtruj(self, *_args) -> None:
         phrase = " ".join(self.szukaj.text().casefold().split())
@@ -236,6 +271,10 @@ class TabelaFaktur(QWidget):
         self.filtr_status.setItemText(2, t("form.status_paid"))
         self.filtr_status.setItemText(3, t("invoices.paid_without_date"))
         self.filtr_status.setItemText(4, t("invoices.unassigned_month"))
+        self.legenda.setText(" &nbsp; ".join(
+            f'<span style="background-color: rgba({c.red()},{c.green()},{c.blue()},{c.alpha()});">'
+            f'&nbsp;&nbsp;&nbsp;&nbsp;</span> {t("invoices.urgency." + k)}'
+            for k, c in KOLORY_PILNOSCI.items()))
         self.filtr_terminu.setItemText(0, t("invoices.all_due_dates"))
         self.filtr_terminu.setItemText(1, t("dashboard.overdue"))
         self.filtr_terminu.setItemText(2, t("dashboard.due_soon"))

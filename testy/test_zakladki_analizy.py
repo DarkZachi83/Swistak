@@ -48,9 +48,13 @@ class TestZakladkiAnalizy(unittest.TestCase):
                     kreator = win.kreator
                     analiza = kreator.analiza
                     try:
-                        self.assertEqual(analiza.zakladki_ai.count(), 2)
+                        # DANE, SKŁADNIKI (tabela rozliczenia), AGENT, TEKST.
+                        self.assertEqual(analiza.zakladki_ai.count(), 4)
                         self.assertEqual(analiza.zakladki_ai.tabText(0), "DANE")
-                        self.assertEqual(analiza.zakladki_ai.tabText(1), "AGENT")
+                        self.assertEqual(analiza.zakladki_ai.tabText(1), "SKŁADNIKI")
+                        self.assertEqual(analiza.zakladki_ai.tabText(2), "AGENT")
+                        self.assertEqual(analiza.zakladki_ai.tabText(3), "TEKST")
+                        self.assertIs(analiza.zakladki_ai.widget(3), kreator.odczyt)
                         self.assertEqual(analiza.zakladki_ai.currentIndex(), 0)
                         self.assertEqual(analiza.tabela_ai.columnCount(), 5)
                         self.assertEqual(analiza.tabela_ai.horizontalHeaderItem(4).text(),
@@ -103,13 +107,15 @@ class TestZakladkiAnalizy(unittest.TestCase):
                         self.assertEqual(analiza._komentarze_wzorca[field], note)
                         self.assertEqual(analiza.tabela_ai.item(0, 4).text(), note)
 
-                        analiza.zakladki_ai.setCurrentIndex(1)
+                        agent = analiza.zakladki_ai.indexOf(analiza.karta_ai_agent)
+                        analiza.zakladki_ai.setCurrentIndex(agent)
                         analiza.ed_model.setText("synthetic:4b")
                         analiza.notatki_wzorca.setPlainText("Zasada bez danych nabywcy")
                         win.change_language("en")
                         self.assertEqual(analiza.zakladki_ai.tabText(0), "DATA")
-                        self.assertEqual(analiza.zakladki_ai.tabText(1), "AGENT")
-                        self.assertEqual(analiza.zakladki_ai.currentIndex(), 1)
+                        self.assertEqual(analiza.zakladki_ai.tabText(1), "COMPONENTS")
+                        self.assertEqual(analiza.zakladki_ai.tabText(agent), "AGENT")
+                        self.assertEqual(analiza.zakladki_ai.currentIndex(), agent)
                         self.assertEqual(analiza.ed_model.text(), "synthetic:4b")
                         self.assertEqual(
                             analiza.notatki_wzorca.toPlainText(),
