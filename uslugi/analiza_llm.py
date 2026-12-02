@@ -196,7 +196,43 @@ def _wartosc_jest_w_dowodzie(nazwa: str, wartosc: str, dowod: str) -> bool:
     if nazwa == "numer_konta_bankowego":
         cyfry = re.sub(r"\D", "", wartosc)
         return bool(cyfry) and cyfry in re.sub(r"\D", "", dowod)
+    if nazwa == "waluta" and wartosc.upper() == "PLN":
+        # Polskie faktury piszą zwykle „zł” lub „złotych”, rzadziej „PLN”.
+        return bool(re.search(r"(?<![a-z])(pln|zl|zlotych|zloty|zlote)(?![a-z])", tolerancyjny))
     return _tekst_tolerancyjny(wartosc) in tolerancyjny
+
+
+# Słowa-klucze etykiet w postaci tolerancyjnej (bez polskich znaków).
+_ETYKIETY_DAT = {
+    "data_wystawienia": (("wystaw", "z dnia", "data faktury"),
+                         ("sprzedaz", "termin", "platnosc", "zaplat")),
+    "termin_platnosci": (("termin", "platn", "zaplac", "zaplat do"),
+                         ("wystaw", "sprzedaz")),
+}
+
+
+def _sprawdz_sens_dowodu(nazwa: str, wartosc: str, dowod: str) -> str | None:
+    """Wykryj oczywistą pomyłkę pola (np. data sprzedaży jako data wystawienia).
+
+    Zwraca komunikat błędu albo None. Nie zgaduje poprawnej wartości.
+    """
+    if nazwa == "dostawca":
+        if not re.search(r"[^\W\d_]", wartosc) or re.fullmatch(
+            r"[\d\s.,]+(zł|zl|pln)?", wartosc.strip(), flags=re.I,
+        ):
+            return "Nazwa dostawcy wygląda na kwotę lub liczbę"
+        return None
+    if nazwa not in _ETYKIETY_DAT or not dowod:
+        return None
+    wlasciwe, obce = _ETYKIETY_DAT[nazwa]
+    tekst = _tekst_tolerancyjny(dowod)
+    if any(slowo in tekst for slowo in wlasciwe):
+        return None
+    if "sprzedaz" in tekst and nazwa == "data_wystawienia":
+        return "Dowód dotyczy daty sprzedaży, nie wystawienia"
+    if any(slowo in tekst for slowo in obce):
+        return "Dowód wskazuje inne pole niż to"
+    return None
 
 
 def normalizuj_date(wartosc: str, nazwa: str) -> str:
@@ -319,6 +355,10 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
                     and nazwa != "kategoria_sugerowana"
                     and not _wartosc_jest_w_dowodzie(nazwa, wartosc, dowod)):
                 raise ValueError("Wartość niezgodna z fragmentem źródłowym")
+            if nazwa not in potwierdzone_recznie:
+                pomylka = _sprawdz_sens_dowodu(nazwa, wartosc, dowod or "")
+                if pomylka:
+                    raise ValueError(pomylka)
             # Przy dopasowaniu przybliżonym wartość musi wystąpić także
             # w znalezionym fragmencie odczytu — nie tylko w cytacie modelu.
             if (potwierdzenie is not None and potwierdzenie.poziom == "przyblizony"
@@ -405,7 +445,13 @@ def przygotuj_zapytanie(
         "miesiąca w okres_od i ostatniego dnia TEGO SAMEGO miesiąca w okres_do; "
         "np. 11/2026 oznacza 2026-11-01 do 2026-11-30, nigdy do 2026-12-31. "
         "Nie wyznaczaj okresu na podstawie daty wystawienia ani płatności. "
-        "Waluta jest PLN tylko gdy dokument to potwierdza. "
+        "Waluta jest PLN tylko gdy dokument to potwierdza (np. „zł”, „złotych”, „PLN”). "
+        "Słownictwo polskich faktur: dostawca to firma z bloku „Sprzedawca” "
+        "lub „Wystawca” (nigdy kwota ani nabywca); data_wystawienia to „Data "
+        "wystawienia” lub data przy numerze faktury („z dnia DD.MM.RRRR”) — "
+        "NIE „Data sprzedaży”; kwota_do_zaplaty to np. „Do zapłaty”, „Łącznie "
+        "do zapłaty”, „Razem do zapłaty”; numer faktury przepisuj ze wszystkimi "
+        "ukośnikami i literami. "
         "W polu kategoria_sugerowana użyj WYŁĄCZNIE jednej z podanych kategorii "
         "lub null. Jeśli żadna nie pasuje, wybierz null. "
         "Kategorie: " + json.dumps(kategorie, ensure_ascii=False)

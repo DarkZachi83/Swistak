@@ -1,0 +1,234 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Analiza AI sama wykonuje odczyt tekstu (OCR jest wymagany).
+
+Dane wyłącznie syntetyczne: zmyślony dostawca, kwoty i daty.
+"""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from PySide6.QtGui import QPainter, QPdfWriter
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+import ustawienia
+from testy.pomoc_qt import zamknij_widget
+from uslugi.analiza_llm import POLA, AnalizaModelu, OcenaPola, ocena_json, przygotuj_zapytanie
+from uslugi.geometria import Zaznaczenie
+from uslugi.odczyt_pdf import TekstStrony, WynikOdczytu
+from uslugi.rachunki import RejestrRachunkow
+from gui.analiza_worker import ZadanieAnalizy
+from gui.odczyt_worker import ZadanieOdczytu
+
+TEKST = ("Sprzedawca: Syntetyczna Energia sp. z o.o.\n"
+         "Faktura VAT nr S/1234/2026 z dnia 05.03.2026\n"
+         "Data sprzedaży: 28.02.2026\n"
+         "Razem do zapłaty: 87,40 zł\nTermin płatności: 20.03.2026")
+
+
+class TestAnalizaZAutomatycznymOdczytem(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.katalog = tempfile.TemporaryDirectory()
+        root = Path(self.katalog.name)
+        self.patch_prefs = patch.object(ustawienia, "path_settings",
+                                        return_value=root / "prefs.json")
+        self.patch_prefs.start()
+        ustawienia.save({"language": "pl", "ollama_model": "gemma3:4b"})
+        pdf = root / "syntetyczna.pdf"
+        writer = QPdfWriter(str(pdf))
+        painter = QPainter(writer)
+        painter.drawText(100, 100, "Syntetyczna faktura DEMO")
+        painter.end()
+        self.rejestr = RejestrRachunkow(root / "dane")
+        from gui.okno_glowne import OknoGlowne
+
+        self.okno = OknoGlowne(self.rejestr)
+        self.kreator = self.okno.kreator
+        self.kreator.otworz_pdf(pdf)
+        self.assertIsNotNone(self.kreator.aktualny_dokument_id)
+
+    def tearDown(self):
+        zamknij_widget(self.okno)
+        self.rejestr.zamknij()
+        self.patch_prefs.stop()
+        self.katalog.cleanup()
+
+    def _pula(self):
+        """Jedna wspólna pula Qt; zadania rozróżniamy po typie."""
+        return patch("PySide6.QtCore.QThreadPool.globalInstance")
+
+    @staticmethod
+    def _zadania(pula, typ):
+        return [c.args[0] for c in pula.return_value.start.call_args_list
+                if isinstance(c.args[0], typ)]
+
+    def _zakoncz_odczyt(self, tekst: str) -> None:
+        odczyt = self.kreator.odczyt
+        odczyt._odczyt_gotowy(WynikOdczytu((TekstStrony(0, tekst, "tekst"),)))
+
+    def test_analiza_najpierw_odczytuje_tekst_potem_wysyla_obrazy_i_tekst(self):
+        analiza = self.kreator.analiza
+        with self._pula() as pula:
+            analiza.btn_analizuj.click()
+            odczyty = self._zadania(pula, ZadanieOdczytu)
+            self.assertEqual(len(odczyty), 1)
+            self.assertIsNone(odczyty[0].obszar)
+            self.assertEqual(self._zadania(pula, ZadanieAnalizy), [])
+            self.assertEqual(analiza.postep_ai.maximum(), 0)  # animacja trwa
+            self.assertIn("odczyt", analiza.info_ai.text().casefold())
+            self._zakoncz_odczyt(TEKST)
+            analizy = self._zadania(pula, ZadanieAnalizy)
+        self.assertEqual(len(analizy), 1)
+        self.assertIn("87,40", analizy[0].tekst)
+        self.assertIsNotNone(analizy[0].sciezka_pdf)  # obrazy + tekst
+        self.assertEqual(self.kreator.karty.currentIndex(), self.kreator.ETAP_ANALIZA)
+
+    def test_kolejna_analiza_nie_czyta_pdf_ponownie(self):
+        analiza = self.kreator.analiza
+        with self._pula():
+            analiza.btn_analizuj.click()
+            self._zakoncz_odczyt(TEKST)
+        analiza._zadanie_ai = None
+        analiza._aktualizuj_ai()
+        with self._pula() as pula:
+            analiza.btn_analizuj.click()
+        self.assertEqual(self._zadania(pula, ZadanieOdczytu), [])
+        self.assertEqual(len(self._zadania(pula, ZadanieAnalizy)), 1)
+
+    def test_brak_tekstu_blokuje_analize_i_pokazuje_poradnik(self):
+        analiza = self.kreator.analiza
+        with self._pula() as pula, \
+                patch("gui.dialog_brak_wizji.DialogBrakTekstu") as poradnik:
+            poradnik.return_value.akcja = None
+            analiza.btn_analizuj.click()
+            self._zakoncz_odczyt("")
+        self.assertEqual(self._zadania(pula, ZadanieAnalizy), [])
+        poradnik.assert_called_once()
+        self.assertIn("OCR", analiza.info_ai.text())
+
+    def test_blad_odczytu_w_analizie_daje_poradnik_zamiast_ostrzezenia(self):
+        analiza = self.kreator.analiza
+        with self._pula() as pula, \
+                patch("gui.dialog_brak_wizji.DialogBrakTekstu") as poradnik, \
+                patch.object(QMessageBox, "warning") as ostrzezenie:
+            poradnik.return_value.akcja = "ustawienia"
+            analiza.btn_analizuj.click()
+            self.kreator.odczyt._odczyt_blad("Nie znaleziono programu Tesseract OCR.")
+        ostrzezenie.assert_not_called()
+        self.assertEqual(self._zadania(pula, ZadanieAnalizy), [])
+        self.assertIn("Tesseract", poradnik.call_args.args[1])
+        self.assertIs(self.okno.moduly.currentWidget(), self.okno.ustawienia)
+
+    def test_analiza_zaznaczonego_fragmentu_bez_obrazow(self):
+        analiza = self.kreator.analiza
+        self.assertFalse(analiza.btn_analizuj_zaznaczenie.isEnabled())
+        self.kreator._zaznaczenie(Zaznaczenie(0, 0.1, 0.1, 0.6, 0.4))
+        self.assertTrue(analiza.btn_analizuj_zaznaczenie.isEnabled())
+        with self._pula() as pula:
+            analiza.btn_analizuj_zaznaczenie.click()
+            self.assertIsNotNone(self._zadania(pula, ZadanieOdczytu)[0].obszar)
+            self._zakoncz_odczyt("Razem do zapłaty: 87,40 zł")
+            analizy = self._zadania(pula, ZadanieAnalizy)
+        self.assertIsNone(analizy[0].sciezka_pdf)
+        # Fragment nie zastępuje pełnego odczytu przy zwykłej analizie.
+        self.assertEqual(self.kreator._odczyt_zakres, "obszar")
+
+    def test_qr_w_karcie_dane(self):
+        with patch.object(self.kreator, "_otworz_qr") as qr:
+            self.kreator.analiza.qr_zadany.disconnect()
+            self.kreator.analiza.qr_zadany.connect(qr)
+            self.kreator.analiza.btn_qr.click()
+        qr.assert_called_once()
+
+    def test_krotka_ocena_z_pelnym_opisem_w_dymku(self):
+        analiza = self.kreator.analiza
+        oceny = {p: OcenaPola(None, None, False, "Brak danych — uzupełnij ręcznie") for p in POLA}
+        oceny["data_wystawienia"] = OcenaPola(
+            "2026-02-28", "Data sprzedaży: 28.02.2026", False,
+            "Dowód dotyczy daty sprzedaży, nie wystawienia",
+        )
+        analiza._dokument_id = self.kreator.aktualny_dokument_id
+        analiza._analiza_gotowa(self.kreator.aktualny_dokument_id,
+                                AnalizaModelu("demo", oceny, "obraz"))
+        komorka = analiza.tabela_ai.item(POLA.index("data_wystawienia"), 3)
+        self.assertEqual(komorka.text(), "⚠ To data sprzedaży")
+        self.assertIn("nagłówek faktury", komorka.toolTip())
+
+
+class TestWalidacjaPolskichFaktur(unittest.TestCase):
+    def ocen(self, **pola):
+        wynik = {p: {"wartosc": None, "dowod": None} for p in POLA}
+        for nazwa, (wartosc, dowod) in pola.items():
+            wynik[nazwa] = {"wartosc": wartosc, "dowod": dowod}
+        return ocena_json(wynik, TEKST, ["Energia"], obraz=True)
+
+    def test_zl_potwierdza_pln(self):
+        oceny = self.ocen(kwota_do_zaplaty=("87,40", "Razem do zapłaty: 87,40 zł"),
+                          waluta=("PLN", "Razem do zapłaty: 87,40 zł"))
+        self.assertTrue(oceny["waluta"].poprawne)
+        self.assertTrue(oceny["kwota_do_zaplaty"].poprawne)
+
+    def test_dostawca_nie_moze_byc_kwota(self):
+        oceny = self.ocen(dostawca=("87,40", "Razem do zapłaty: 87,40 zł"))
+        self.assertFalse(oceny["dostawca"].poprawne)
+        self.assertIn("kwotę", oceny["dostawca"].komunikat)
+        dobre = self.ocen(dostawca=("Syntetyczna Energia sp. z o.o.",
+                                    "Sprzedawca: Syntetyczna Energia sp. z o.o."))
+        self.assertTrue(dobre["dostawca"].poprawne)
+
+    def test_data_sprzedazy_to_nie_data_wystawienia(self):
+        zle = self.ocen(data_wystawienia=("2026-02-28", "Data sprzedaży: 28.02.2026"))
+        self.assertFalse(zle["data_wystawienia"].poprawne)
+        self.assertIn("sprzedaży", zle["data_wystawienia"].komunikat)
+        dobre = self.ocen(data_wystawienia=(
+            "2026-03-05", "Faktura VAT nr S/1234/2026 z dnia 05.03.2026"))
+        self.assertTrue(dobre["data_wystawienia"].poprawne)
+
+    def test_termin_z_innym_polem_jest_oznaczony(self):
+        zle = self.ocen(termin_platnosci=("2026-02-28", "Data sprzedaży: 28.02.2026"))
+        self.assertFalse(zle["termin_platnosci"].poprawne)
+        dobre = self.ocen(termin_platnosci=("2026-03-20", "Termin płatności: 20.03.2026"))
+        self.assertTrue(dobre["termin_platnosci"].poprawne)
+
+    def test_numer_faktury_bez_ukosnika_nie_przechodzi(self):
+        oceny = self.ocen(numer_faktury=(
+            "S1234/2026", "Faktura VAT nr S1234/2026 z dnia 05.03.2026"))
+        self.assertFalse(oceny["numer_faktury"].poprawne)
+
+    def test_polecenie_zawiera_slownictwo_polskich_faktur(self):
+        system = przygotuj_zapytanie(TEKST, ["Energia"], "demo", obraz=True)["messages"][0]["content"]
+        for fraza in ("Sprzedawca", "z dnia", "Data sprzedaży", "zł"):
+            self.assertIn(fraza, system)
+
+
+class TestPoradnikBrakuTekstu(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_okno_z_przyczyna_i_ustawieniami(self):
+        from gui.dialog_brak_wizji import POLECENIE_TESSERACT_LINUX, DialogBrakTekstu
+        from i18n import set_language
+
+        set_language("pl")
+        dialog = DialogBrakTekstu(None, "", problem_tesseracta="Brak danych językowych: pol",
+                                  sprawdz_tesseract=False)
+        try:
+            self.assertIn("pol", dialog.przyczyna.text())
+            if hasattr(dialog, "btn_kopiuj"):
+                dialog.btn_kopiuj.click()
+                self.assertEqual(QApplication.clipboard().text(), POLECENIE_TESSERACT_LINUX)
+            dialog.btn_ustawienia.click()
+            self.assertEqual(dialog.akcja, "ustawienia")
+        finally:
+            zamknij_widget(dialog)
+
+
+if __name__ == "__main__":
+    unittest.main()

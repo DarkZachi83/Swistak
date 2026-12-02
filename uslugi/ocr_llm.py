@@ -106,7 +106,7 @@ class OcrModelem:
         except ExtractionContextExceeded as blad:
             raise BladOcrModelu(
                 "Obraz strony nie mieści się w kontekście modelu OCR. "
-                "Zaznacz mniejszy obszar i wybierz „Odczytaj zaznaczenie”."
+                "Zaznacz mniejszy fragment PDF i kliknij „Analizuj zaznaczony fragment”."
             ) from blad
         except AICoreError as blad:
             raise BladOcrModelu(

@@ -152,3 +152,82 @@ def otworz_poradnik(parent, model: str, tryb: str, zainstalowane: list[str]) -> 
                              zalecane=zalecane, ram_gb=ram)
     dialog.exec()
     return dialog
+
+
+POLECENIE_TESSERACT_LINUX = "sudo apt install tesseract-ocr tesseract-ocr-pol tesseract-ocr-eng"
+
+
+class DialogBrakTekstu(QDialog):
+    """Analiza AI wymaga odczytu tekstu (OCR) — co zrobić, gdy go brak.
+
+    Wynik: ``akcja`` ∈ {"ustawienia", None}.
+    """
+
+    def __init__(self, parent, szczegoly: str = "", *, problem_tesseracta: str | None = None,
+                 sprawdz_tesseract: bool = True):
+        super().__init__(parent)
+        import sys
+
+        self.setObjectName("dialogBrakTekstu")
+        self.setWindowTitle(t("ocr_required.title"))
+        self.setMinimumWidth(540)
+        self.akcja: str | None = None
+        if problem_tesseracta is None and sprawdz_tesseract:
+            from uslugi.odczyt_pdf import problem_tesseracta as diagnoza
+
+            problem_tesseracta = diagnoza()
+        uklad = QVBoxLayout(self)
+        tytul = QLabel(t("ocr_required.title"))
+        tytul.setObjectName("pulpitTytul")
+        uklad.addWidget(tytul)
+        for klucz in ("ocr_required.intro",):
+            etykieta = QLabel(t(klucz))
+            etykieta.setWordWrap(True)
+            uklad.addWidget(etykieta)
+        przyczyna = szczegoly.strip() or (
+            problem_tesseracta if problem_tesseracta else t("ocr_required.blank_scan")
+        )
+        self.przyczyna = QLabel(t("ocr_required.reason", reason=przyczyna))
+        self.przyczyna.setObjectName("podpowiedz")
+        self.przyczyna.setWordWrap(True)
+        uklad.addWidget(self.przyczyna)
+
+        uklad.addWidget(DialogBrakWizji._naglowek("ocr_required.option_tesseract"))
+        if sys.platform.startswith("linux"):
+            wiersz = QHBoxLayout()
+            polecenie = QLabel(f"<code>{POLECENIE_TESSERACT_LINUX}</code>")
+            polecenie.setWordWrap(True)
+            wiersz.addWidget(polecenie, 1)
+            self.btn_kopiuj = QPushButton(t("vision.copy"))
+            self.btn_kopiuj.clicked.connect(self._kopiuj)
+            wiersz.addWidget(self.btn_kopiuj)
+            uklad.addLayout(wiersz)
+            jak = QLabel(t("ocr_required.linux_how"))
+        else:
+            jak = QLabel(t("ocr_required.windows_how"))
+        jak.setWordWrap(True)
+        jak.setObjectName("podpowiedz")
+        uklad.addWidget(jak)
+        uklad.addWidget(DialogBrakWizji._naglowek("ocr_required.option_model"))
+        model = QLabel(t("ocr_required.model_how"))
+        model.setWordWrap(True)
+        model.setObjectName("podpowiedz")
+        uklad.addWidget(model)
+
+        dol = QHBoxLayout()
+        self.btn_ustawienia = QPushButton(t("vision.settings"))
+        self.btn_ustawienia.clicked.connect(self._ustawienia)
+        dol.addWidget(self.btn_ustawienia)
+        dol.addStretch()
+        zamknij = QPushButton(t("vision.close"))
+        zamknij.clicked.connect(self.reject)
+        dol.addWidget(zamknij)
+        uklad.addLayout(dol)
+
+    def _kopiuj(self) -> None:
+        QApplication.clipboard().setText(POLECENIE_TESSERACT_LINUX)
+        self.btn_kopiuj.setText(t("vision.copied"))
+
+    def _ustawienia(self) -> None:
+        self.akcja = "ustawienia"
+        self.accept()

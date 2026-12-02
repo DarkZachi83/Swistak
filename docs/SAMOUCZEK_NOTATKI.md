@@ -1,0 +1,48 @@
+# Notatki do instrukcji i samouczka Świstaka
+
+Zasady i ustalenia z odbiorów, które **muszą trafić** do przyszłej
+instrukcji użytkownika i samouczka dla początkujących. Uzupełniaj ten plik
+przy każdej zmianie zachowania programu widocznej dla użytkownika.
+
+## Zasady nadrzędne
+
+1. **Odczyt tekstu (OCR) jest wymagany do prawidłowego działania programu.**
+   Świstak wykonuje go automatycznie jako pierwszy krok **Analizy AI**
+   (warstwa tekstowa PDF, a dla skanów Tesseract albo lokalny model).
+   Model porównuje obraz faktury z odczytanym tekstem. Bez tekstu
+   Świstak nie może sprawdzić podanych wartości, więc analiza się nie uruchomi.
+2. **Odbiorca nie zna się na modelach AI.** Komunikaty mają mówić prostym
+   językiem, co się stało i co kliknąć. Zamiast „HTTP 400” czy „vision”:
+   „Ten model rozumie tylko tekst — nie odczyta skanu”.
+3. **Gotowe polecenia do skopiowania.** Gdy trzeba coś zainstalować, podajemy
+   pełne polecenie z przyciskiem „Kopiuj polecenie” i instrukcją
+   „wklej w Terminalu i naciśnij Enter”.
+4. **Najpierw to, co użytkownik już ma.** Zanim zaproponujemy instalację,
+   pokazujemy zainstalowane modele, które działają („Użyj tego modelu”).
+5. **Faktury nie opuszczają komputera.** Nie proponujemy modeli chmurowych
+   (`*-cloud`). Dane z prawdziwych faktur nie trafiają do repozytorium.
+
+## Przebieg nowej faktury (stan na 02.12.2026)
+
+**Importuj PDF → Analiza AI** (odczyt tekstu → analiza modelu → sprawdzenie)
+**→ Edycja danych → Faktura → Dokumenty**
+
+- Karta **DANE**: wyniki, ocena każdego pola (krótko; pełny opis w dymku
+  po najechaniu myszą), przyciski **Analizuj zaznaczony fragment**
+  i **Odczytaj QR**.
+- Karta **AGENT**: wybór modelu, wzorce, wskazówki.
+- Karta **TEKST**: odczytany tekst dokumentu, kopiowanie, ponowny odczyt.
+
+## Tematy samouczka (do rozpisania)
+
+- [ ] Pierwsze uruchomienie: Ollama, model `gemma3:4b`, Tesseract z językiem
+      polskim. Co zrobić, gdy czegoś brakuje (poradniki w programie).
+- [ ] Model „widzi obrazy” a model „tylko tekst”: znacznik w Ustawieniach,
+      przycisk „Jakie modele wybrać?”.
+- [ ] Jak czytać ocenę pól: „Zgodne — sprawdź”, „Przybliżone”, „Tylko OCR AI”,
+      „To data sprzedaży”, „To nie nazwa firmy”. Za każdym razem człowiek
+      zatwierdza dane.
+- [ ] Bardzo długie faktury: zaznaczenie fragmentu i „Analizuj zaznaczony fragment”.
+- [ ] Mały model (4b) słabiej czyta drobny druk. Przy 16 GB RAM rozważ
+      większy model (poradnik pokazuje, które się zmieszczą).
+- [ ] Kod QR: przeniesienie kwoty i konta wymaga osobnego potwierdzenia.

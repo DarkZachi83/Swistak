@@ -33,12 +33,14 @@ from uslugi.wzorce import MagazynWzorcow
 class KreatorFaktury(QScrollArea):
     """Otwarty PDF, odczyt, analiza i świadomy zapis faktury."""
 
-    ETAP_ODCZYT = 0
-    ETAP_ANALIZA = 1
-    ETAP_EDYCJA = 2
-    ETAP_FAKTURA = 3
-    ETAP_DOKUMENTY = 4
-    ETAPY = ("tab.read", "tab.ai", "tab.edit", "tab.bill", "tab.documents")
+    # Odczyt PDF/OCR nie jest osobnym etapem: wykonuje go Analiza AI
+    # (karta TEKST). ETAP_ODCZYT zostaje jako alias dla zgodności.
+    ETAP_ANALIZA = 0
+    ETAP_ODCZYT = ETAP_ANALIZA
+    ETAP_EDYCJA = 1
+    ETAP_FAKTURA = 2
+    ETAP_DOKUMENTY = 3
+    ETAPY = ("tab.ai", "tab.edit", "tab.bill", "tab.documents")
 
     pokaz_kreator = Signal()
     pokaz_agenta = Signal()
@@ -59,6 +61,11 @@ class KreatorFaktury(QScrollArea):
         self.aktualny_dokument_id: int | None = None
         self._zapisany_formularz: StanFormularza | None = None
         self._wybrany_obszar: Zaznaczenie | None = None
+        # Zakres bieżącego odczytu: None, "caly" lub "obszar".
+        self._odczyt_zakres: str | None = None
+        self._zakres_w_toku: str | None = None
+        # Analiza czekająca na zakończenie odczytu: None, "pelna", "zaznaczenie".
+        self._po_odczycie: str | None = None
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setWidgetResizable(True)
         tresc_kreatora = QWidget()
@@ -149,7 +156,7 @@ class KreatorFaktury(QScrollArea):
         self.odczyt = ZakladkaOdczytu()
         self.odczyt.wczytaj_ustawienia(prefs)
         self.analiza = ZakladkaAnalizy(self.rejestr, self.magazyn_wzorcow, prefs)
-        self.karty.addWidget(self.odczyt)
+        self.analiza.dodaj_karte_tekstu(self.odczyt)
         self.karty.addWidget(self.analiza)
         self.formularz = FormularzFaktury(self.rejestr, self)
         self.karty.addWidget(self.formularz.edycja)
@@ -165,11 +172,18 @@ class KreatorFaktury(QScrollArea):
         self.odczyt.otworz_ustawienia.connect(self.otworz_ustawienia)
         self.analiza.model_wizji_wybrany.connect(self.model_wizji_wybrany)
         self.analiza.otworz_ustawienia.connect(self.otworz_ustawienia)
-        self.analiza.odczyt_tekstu_zadany.connect(lambda: self._start_odczytu(False))
+        self.analiza.odczyt_tekstu_zadany.connect(lambda: self._odczyt_i_analiza("pelna"))
+        self.analiza.odczyt_potrzebny.connect(lambda: self._odczyt_i_analiza("pelna"))
+        self.analiza.analiza_zaznaczenia_zadana.connect(
+            lambda: self._odczyt_i_analiza("zaznaczenie")
+        )
+        self.analiza.qr_zadany.connect(self._otworz_qr)
         self.odczyt.analiza_zadana.connect(self.analiza.uruchom)
         self.odczyt.qr_zadany.connect(self._otworz_qr)
         self.odczyt.tekst_zmieniony.connect(self._aktualizuj_dostepnosc)
+        self.odczyt.tekst_odczytany.connect(self._odczyt_zakonczony)
         self.odczyt.tekst_odczytany.connect(self.analiza.wykryj_wzorzec)
+        self.odczyt.odczyt_nieudany.connect(self._odczyt_nieudany)
         self.odczyt.stan_pracy_zmieniony.connect(self._aktualizuj_dostepnosc)
         self.odczyt.status_zmieniony.connect(self.status_zmieniony)
         self.analiza.pokaz_agenta.connect(self.pokaz_agenta)
@@ -186,7 +200,7 @@ class KreatorFaktury(QScrollArea):
         self.nawigacja.currentRowChanged.connect(self.karty.setCurrentIndex)
         self.karty.currentChanged.connect(self.nawigacja.setCurrentRow)
         self.karty.currentChanged.connect(self._zmieniony_etap)
-        self.nawigacja.setCurrentRow(self.ETAP_ODCZYT)
+        self.nawigacja.setCurrentRow(self.ETAP_ANALIZA)
         dzielnik.addWidget(self.karty)
         dzielnik.setChildrenCollapsible(False)
         dzielnik.setStretchFactor(0, 1)
@@ -329,6 +343,8 @@ class KreatorFaktury(QScrollArea):
         )
         self.analiza.ustaw_wejscie(
             self.aktualny_dokument_id, self.odczyt.tekst, odczyt_trwa=self.odczyt.pracuje,
+            tekst_kompletny=self._odczyt_zakres == "caly",
+            obszar=self._wybrany_obszar is not None,
         )
         pracuje = self.pracuje
         self.otworz_przycisk.setEnabled(not pracuje)
@@ -340,24 +356,73 @@ class KreatorFaktury(QScrollArea):
 
     @Slot()
     def _pokaz_limit_kontekstu(self) -> None:
-        self.karty.setCurrentIndex(self.ETAP_ODCZYT)
+        self.karty.setCurrentIndex(self.ETAP_ANALIZA)
         self.odczyt.komunikat("ai.context_exceeded")
 
     @Slot(bool)
-    def _start_odczytu(self, tylko_obszar: bool) -> None:
+    def _start_odczytu(self, tylko_obszar: bool) -> bool:
+        """Odczyt całego PDF lub zaznaczenia (karta TEKST albo przed analizą)."""
         if self.aktualny_dokument_id is None or self.pracuje:
-            return
+            return False
         obszar = self._wybrany_obszar if tylko_obszar else None
         if tylko_obszar and obszar is None:
-            return
+            return False
         try:
             sciezka = self.rejestr.sciezka_pdf(self.aktualny_dokument_id)
         except (OSError, ValueError) as blad:
             QMessageBox.warning(self.window(), t("msg.pdf"), str(blad))
-            return
+            return False
         self.analiza.wyczysc_wynik()
-        self.karty.setCurrentIndex(self.ETAP_ODCZYT)
+        self.karty.setCurrentIndex(self.ETAP_ANALIZA)
+        self._zakres_w_toku = "obszar" if obszar is not None else "caly"
         self.odczyt.uruchom(sciezka, obszar)
+        return True
+
+    def _odczyt_i_analiza(self, tryb: str) -> None:
+        """Analiza AI zaczyna się od odczytu tekstu — OCR jest wymagany."""
+        if tryb == "zaznaczenie" and self._wybrany_obszar is None:
+            return
+        self._po_odczycie = tryb
+        self.odczyt.tryb_automatyczny = True
+        if not self._start_odczytu(tryb == "zaznaczenie"):
+            self._po_odczycie = None
+            self.odczyt.tryb_automatyczny = False
+            return
+        self.analiza.pokaz_odczyt()
+
+    @Slot()
+    def _odczyt_zakonczony(self) -> None:
+        self._odczyt_zakres = self._zakres_w_toku
+        self._zakres_w_toku = None
+        self._aktualizuj_dostepnosc()
+        tryb, self._po_odczycie = self._po_odczycie, None
+        if tryb is None:
+            return
+        if not self.odczyt.tekst.strip():
+            self.analiza.zakoncz_odczyt("ai.no_text")
+            self._pokaz_brak_tekstu("")
+            return
+        self.analiza.zakoncz_odczyt("ai.start")
+        self.analiza.uruchom(bez_obrazow=tryb == "zaznaczenie", po_odczycie=True)
+
+    @Slot(str)
+    def _odczyt_nieudany(self, komunikat: str) -> None:
+        self._zakres_w_toku = None
+        oczekiwano = self._po_odczycie is not None
+        self._po_odczycie = None
+        if not oczekiwano:
+            return
+        self.analiza.zakoncz_odczyt("ai.no_text" if komunikat else "ai.start")
+        if komunikat:
+            self._pokaz_brak_tekstu(komunikat)
+
+    def _pokaz_brak_tekstu(self, szczegoly: str) -> None:
+        from gui.dialog_brak_wizji import DialogBrakTekstu
+
+        dialog = DialogBrakTekstu(self.window(), szczegoly)
+        dialog.exec()
+        if dialog.akcja == "ustawienia":
+            self.otworz_ustawienia.emit()
 
     def _otworz_qr(self) -> None:
         """Odczytaj QR lokalnie, bez zapisu i bez wywołania bankowości."""
@@ -455,6 +520,9 @@ class KreatorFaktury(QScrollArea):
 
     def _wyswietl_dokument(self, dokument_id: int) -> None:
         self._wybrany_obszar = None
+        self._odczyt_zakres = None
+        self._zakres_w_toku = None
+        self._po_odczycie = None
         self.analiza.resetuj_dokument()
         self.formularz.ukryj_propozycje_wzorca()
         self.odczyt.resetuj_dokument()
@@ -472,7 +540,7 @@ class KreatorFaktury(QScrollArea):
         self._zapisany_formularz = self.formularz.stan()
         self._aktualizuj_dostepnosc()
         self.karty.setCurrentIndex(
-            self.ETAP_FAKTURA if zapis is not None else self.ETAP_ODCZYT
+            self.ETAP_FAKTURA if zapis is not None else self.ETAP_ANALIZA
         )
         self._status("msg.opened", name=dokument["nazwa_zrodlowa"])
 

@@ -48,9 +48,11 @@ class TestZakladkiAnalizy(unittest.TestCase):
                     kreator = win.kreator
                     analiza = kreator.analiza
                     try:
-                        self.assertEqual(analiza.zakladki_ai.count(), 2)
+                        self.assertEqual(analiza.zakladki_ai.count(), 3)
                         self.assertEqual(analiza.zakladki_ai.tabText(0), "DANE")
                         self.assertEqual(analiza.zakladki_ai.tabText(1), "AGENT")
+                        self.assertEqual(analiza.zakladki_ai.tabText(2), "TEKST")
+                        self.assertIs(analiza.zakladki_ai.widget(2), kreator.odczyt)
                         self.assertEqual(analiza.zakladki_ai.currentIndex(), 0)
                         self.assertEqual(analiza.tabela_ai.columnCount(), 5)
                         self.assertEqual(analiza.tabela_ai.horizontalHeaderItem(4).text(),

@@ -761,7 +761,7 @@ class OllamaProvider:
                 # Nie oddajemy po cichu uciętej strony.
                 raise InvalidResponse(
                     "Model nie zdążył przepisać całej strony (limit długości). "
-                    "Zaznacz mniejszy obszar i wybierz „Odczytaj zaznaczenie”."
+                    "Zaznacz mniejszy fragment PDF i kliknij „Analizuj zaznaczony fragment”."
                 )
             message = data.get("message")
             content = message.get("content") if isinstance(message, dict) else None

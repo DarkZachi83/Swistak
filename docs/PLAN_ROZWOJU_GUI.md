@@ -7,7 +7,7 @@
 
 ## Stan po GUI-1
 
-**Pulpit główny** otwiera się po uruchomieniu. Kreator **Nowa faktura** udostępnia **Odczyt PDF / skanu → Analiza AI → Edycja danych → Faktura → Dokumenty**. Rejestr zapisanych rachunków jest dostępny jako **Moje faktury**.
+**Pulpit główny** otwiera się po uruchomieniu. Kreator **Nowa faktura** udostępnia **Analiza AI (z automatycznym odczytem tekstu, karta TEKST) → Edycja danych → Faktura → Dokumenty**. Rejestr zapisanych rachunków jest dostępny jako **Moje faktury**.
 
 Pulpit sumuje aktywne należności w groszach. Zakres bliskich terminów obejmuje dziś i siedem kolejnych dni. Wydatki za miesiąc usługi są przypisane według końca okresu, a przy jego braku według daty wystawienia. Kwota faktycznie zapłacona w miesiącu obejmuje faktury z zapisaną datą płatności. Oczekiwania pochodzą z zapisów utworzonych w Planie dla wybranego miesiąca.
 

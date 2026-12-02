@@ -105,3 +105,29 @@ Aktualizacja listy modeli: edytuj `uslugi/modele_wizji.json`, bez zmian w kodzie
 Plik jest dołączany do paczki źródłowej i binarnej.
 
 Testy: `testy/test_poradnik_wizji.py` (17).
+
+## Analiza AI z automatycznym odczytem (02.12.2026, część 3)
+
+**Decyzja użytkownika:** etap „Odczyt PDF / skanu” znika z nawigacji.
+**Analiza AI** sama wykonuje odczyt tekstu jako pierwszy krok.
+**OCR jest wymagany** do prawidłowego działania programu (zob.
+[notatki do samouczka](SAMOUCZEK_NOTATKI.md)).
+
+- `KreatorFaktury._odczyt_i_analiza()`: przy braku pełnego odczytu bieżącego
+  dokumentu najpierw `ZadanieOdczytu`, potem `ZakladkaAnalizy.uruchom(po_odczycie=True)`.
+  Odczyt jest pamiętany dla dokumentu (`_odczyt_zakres == "caly"`).
+- Pusty odczyt lub błąd OCR blokuje analizę i otwiera `DialogBrakTekstu`:
+  przyczyna, polecenie instalacji Tesseracta (Linux, do skopiowania)
+  lub opis dla Windows, przejście do Ustawień (OCR modelem).
+- Karta **TEKST** w Analizie AI to dawna zakładka odczytu (podgląd,
+  kopiowanie, ponowny odczyt). **Odczytaj QR** i **Analizuj zaznaczony
+  fragment** są w karcie DANE. Analiza fragmentu wysyła sam tekst, bez obrazów.
+- Etapy: `ETAP_ANALIZA=0, EDYCJA=1, FAKTURA=2, DOKUMENTY=3`
+  (`ETAP_ODCZYT` to alias dla zgodności).
+
+**Walidacja polskich faktur:** „zł” i „złotych” potwierdzają PLN. Dostawca nie
+może być kwotą. Data wystawienia z dowodem „Data sprzedaży” albo termin
+płatności z dowodem innej daty jest oznaczany. Polecenie dla modelu zawiera
+słownictwo polskich faktur. Oceny w tabeli są krótkie, pełny opis jest w dymku.
+
+Testy: `testy/test_analiza_z_odczytem.py` (14, dane zmyślone).

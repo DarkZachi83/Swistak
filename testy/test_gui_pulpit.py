@@ -265,7 +265,7 @@ class TestPulpit(unittest.TestCase):
         self.assertEqual(kreator.podglad.liczba_stron, 2)
         self.assertEqual(kreator.formularz.ed_kwota.text(), "123,45")
         self.assertEqual(kreator.odczyt.pole_odczytu.toPlainText(), "Tekst z OCR")
-        self.assertEqual(kreator.nawigacja.count(), 5)
+        self.assertEqual(kreator.nawigacja.count(), 4)
 
     def test_plan_i_historia_otwieraja_wlasciwe_ekrany(self):
         self.faktura("historyczna", "1,00", okres_do="2026-10-31")
@@ -496,8 +496,8 @@ class TestPulpit(unittest.TestCase):
         kreator.karty.setCurrentIndex(kreator.ETAP_ANALIZA)
         with patch.object(QMessageBox, "warning") as ostrzezenie:
             kreator.analiza._analiza_blad(25, ExtractionContextExceeded.code)
-        self.assertIn("Odczytaj zaznaczenie", ostrzezenie.call_args.args[2])
-        self.assertEqual(kreator.karty.currentIndex(), kreator.ETAP_ODCZYT)
+        self.assertIn("Analizuj zaznaczony fragment", ostrzezenie.call_args.args[2])
+        self.assertEqual(kreator.karty.currentIndex(), kreator.ETAP_ANALIZA)
         self.assertEqual(kreator.odczyt.pole_odczytu.toPlainText(), "Pełny tekst DEMO")
 
     def test_otwarcie_faktury_agenta_nie_porzuca_formularza_bez_zgody(self):

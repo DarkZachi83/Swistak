@@ -5,7 +5,7 @@ Nie jest to trening/fine-tuning Gemmy. To *pamięć zatwierdzonych reguł*.
 
 ## Przepływ
 
-1. Zaimportuj PDF i uruchom **Odczyt PDF / skanu** (dla skanu: lokalny OCR).
+1. Zaimportuj PDF i uruchom **Analizę AI** — Świstak sam odczyta tekst (dla skanu: lokalny OCR).
 2. Świstak przed **Analizą AI** porównuje tekst z lokalnymi wzorcami:
    NIP sprzedawcy (60 punktów), nazwa/alias (20), etykiety układu (20).
    NIP nabywcy **nie** jest używany do automatycznego dopasowania.

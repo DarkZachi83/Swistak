@@ -41,6 +41,10 @@ class ZakladkaAnalizy(QWidget):
     model_wizji_wybrany = Signal(str, str)
     odczyt_tekstu_zadany = Signal()
     otworz_ustawienia = Signal()
+    # Analiza wymaga odczytu tekstu (OCR): kreator czyta PDF i ponawia analizę.
+    odczyt_potrzebny = Signal()
+    analiza_zaznaczenia_zadana = Signal()
+    qr_zadany = Signal()
 
     _VALIDATION_KEYS = {
         "Brak danych — uzupełnij ręcznie": "validation.missing",
@@ -63,6 +67,9 @@ class ZakladkaAnalizy(QWidget):
         "Numer konta identyczny z fakturą": "validation.account_invoice",
         "Za długa nazwa dostawcy": "validation.supplier_length",
         "Za długi numer faktury": "validation.invoice_length",
+        "Nazwa dostawcy wygląda na kwotę lub liczbę": "validation.supplier_number",
+        "Dowód dotyczy daty sprzedaży, nie wystawienia": "validation.sale_date",
+        "Dowód wskazuje inne pole niż to": "validation.wrong_label",
     }
     _AI_FIELDS = {
         "dostawca": "ai.label.supplier",
@@ -83,6 +90,8 @@ class ZakladkaAnalizy(QWidget):
         self.magazyn_wzorcow = magazyn_wzorcow
         self._dokument_id: int | None = None
         self._tekst = ""
+        self._tekst_kompletny = False
+        self._obszar = False
         self._odczyt_trwa = False
         self._dopasowanie_wzorca: Dopasowanie | None = None
         self._aktywny_wzorzec: dict | None = None
@@ -180,6 +189,14 @@ class ZakladkaAnalizy(QWidget):
         self.btn_dodaj_kategorie_ai = QPushButton()
         self.btn_dodaj_kategorie_ai.clicked.connect(self.wybor_kategorii)
         korekty.dodaj(self.btn_dodaj_kategorie_ai)
+        self.btn_analizuj_zaznaczenie = QPushButton()
+        self.btn_analizuj_zaznaczenie.setObjectName("analizujZaznaczenie")
+        self.btn_analizuj_zaznaczenie.clicked.connect(self.analiza_zaznaczenia_zadana)
+        korekty.dodaj(self.btn_analizuj_zaznaczenie)
+        self.btn_qr = QPushButton()
+        self.btn_qr.setObjectName("odczytajQR")
+        self.btn_qr.clicked.connect(self.qr_zadany)
+        korekty.dodaj(self.btn_qr)
         dane_uklad.addWidget(korekty)
 
         self.btn_przenies = QPushButton()
@@ -258,11 +275,20 @@ class ZakladkaAnalizy(QWidget):
 
         self._limit_czasu = limit_czasu_ai(prefs)
 
-    def ustaw_wejscie(self, dokument_id: int | None, tekst: str, *, odczyt_trwa: bool) -> None:
+    def ustaw_wejscie(self, dokument_id: int | None, tekst: str, *, odczyt_trwa: bool,
+                      tekst_kompletny: bool = True, obszar: bool = False) -> None:
+        """``tekst_kompletny``: odczyt całego bieżącego dokumentu (nie fragmentu)."""
         self._dokument_id = dokument_id
         self._tekst = tekst
+        self._tekst_kompletny = tekst_kompletny
+        self._obszar = obszar
         self._odczyt_trwa = odczyt_trwa
         self._aktualizuj_ai()
+
+    def dodaj_karte_tekstu(self, widget: QWidget) -> None:
+        """Karta TEKST: odczyt dokumentu (OCR) widoczny obok DANE i AGENT."""
+        self.karta_ai_tekst = widget
+        self.zakladki_ai.addTab(widget, t("ai.tab_text"))
 
     def zamknij(self) -> None:
         if self._zadanie_ai is not None:
@@ -275,6 +301,11 @@ class ZakladkaAnalizy(QWidget):
     def przetlumacz(self) -> None:
         self.zakladki_ai.setTabText(0, t("ai.tab_data"))
         self.zakladki_ai.setTabText(1, t("ai.tab_agent"))
+        if self.zakladki_ai.count() > 2:
+            self.zakladki_ai.setTabText(2, t("ai.tab_text"))
+        self.btn_analizuj_zaznaczenie.setText(t("button.analyze_selection"))
+        self.btn_analizuj_zaznaczenie.setToolTip(t("button.analyze_selection_tip"))
+        self.btn_qr.setText(t("qr.read"))
         self.btn_info_ai.setToolTip(t("ai.info_title"))
         self.postep_ai.setAccessibleName(t("ai.progress.accessible"))
         self.btn_wybierz_wzorzec.setText(t("patterns.choose"))
@@ -301,12 +332,22 @@ class ZakladkaAnalizy(QWidget):
             self.tabela_ai.setItem(row, 0, QTableWidgetItem(t(self._AI_FIELDS[field])))
             if self._analiza is not None and field in self._analiza.oceny:
                 verdict = self._analiza.oceny[field]
-                value = ("✓ " if verdict.poprawne else "⚠ ") + self._validation_message(verdict.komunikat)
                 if self.tabela_ai.item(row, 3) is not None:
-                    self.tabela_ai.item(row, 3).setText(value)
+                    self.tabela_ai.setItem(row, 3, self._element_oceny(verdict))
         self._aktualizuj_info_wzorca()
         klucz, wartosci = self._komunikat
         self.info_ai.setText(t(klucz, **wartosci))
+
+    def _element_oceny(self, ocena) -> QTableWidgetItem:
+        """Krótka ocena w tabeli; pełny opis w dymku (najechanie myszą)."""
+        znak = "✓ " if ocena.poprawne else "⚠ "
+        klucz = self._VALIDATION_KEYS.get(ocena.komunikat)
+        krotka = t(klucz + ".short") if klucz else ""
+        if not krotka or krotka == klucz + ".short":
+            krotka = self._validation_message(ocena.komunikat)
+        element = self._element_tabeli_ai(znak + krotka)
+        element.setToolTip(znak + self._validation_message(ocena.komunikat))
+        return element
 
     def _validation_message(self, value: str) -> str:
         key = self._VALIDATION_KEYS.get(value)
@@ -366,6 +407,16 @@ class ZakladkaAnalizy(QWidget):
         self.postep_ai.setValue(100 if sukces else 0)
         self.postep_ai.setVisible(sukces)
 
+    def pokaz_odczyt(self) -> None:
+        """Etap 1 analizy: automatyczny odczyt tekstu (warstwa PDF / OCR)."""
+        self.zakladki_ai.setCurrentIndex(0)
+        self._message("ai.progress.reading")
+        self._start_postep_ai()
+
+    def zakoncz_odczyt(self, klucz: str = "ai.start") -> None:
+        self._koniec_postepu_ai(False)
+        self._message(klucz)
+
     def wyczysc_wynik(self) -> None:
         self._koniec_postepu_ai(False)
         self._analiza = None
@@ -407,8 +458,7 @@ class ZakladkaAnalizy(QWidget):
                 if element is not None and ocena.poprawne and ocena.wartosc is not None:
                     element.setText(ocena.wartosc)
                     element.setToolTip(ocena.wartosc)
-                opis = ("✓ " if ocena.poprawne else "⚠ ") + self._validation_message(ocena.komunikat)
-                self.tabela_ai.setItem(r, 3, self._element_tabeli_ai(opis))
+                self.tabela_ai.setItem(r, 3, self._element_oceny(ocena))
             self.tabela_ai.resizeRowsToContents()
         finally:
             self._aktualizuje_tabele_ai = False
@@ -468,9 +518,16 @@ class ZakladkaAnalizy(QWidget):
         )
         self.btn_potwierdz_recznie.setEnabled(not zajete and analiza_dokumentu)
         self.btn_dodaj_kategorie_ai.setEnabled(not zajete and analiza_dokumentu)
+        self.btn_analizuj_zaznaczenie.setEnabled(mozna and self._obszar)
+        self.btn_qr.setEnabled(mozna)
 
     @Slot()
-    def uruchom(self) -> None:
+    def uruchom(self, *, bez_obrazow: bool = False, po_odczycie: bool = False) -> None:
+        """Analiza AI. Bez odczytu tekstu najpierw prosi kreator o OCR.
+
+        ``bez_obrazow``: analiza samego tekstu (zaznaczony fragment PDF).
+        ``po_odczycie``: wywołanie po zakończonym odczycie — bez ponownej prośby.
+        """
         if self._zadanie_ai is not None or self._odczyt_trwa:
             return
         if self._dokument_id is None:
@@ -480,6 +537,11 @@ class ZakladkaAnalizy(QWidget):
         model = self.ed_model.text().strip()
         if not model:
             QMessageBox.warning(self.window(), t("tab.ai"), t("msg.model_required"))
+            return
+        if not po_odczycie and (not tekst.strip() or not self._tekst_kompletny):
+            # OCR jest wymagany: model dostaje tekst do porównania z obrazem.
+            self.zakladki_ai.setCurrentIndex(0)
+            self.odczyt_potrzebny.emit()
             return
         # Analiza żądana przez użytkownika ma pierwszeństwo nad monitorem
         # uruchomionym automatycznie w tle.
@@ -513,7 +575,7 @@ class ZakladkaAnalizy(QWidget):
             self._dokument_id, tekst, kategorie, model,
             wzorzec=self._aktywny_wzorzec,
             model_ekstrakcji=self._model_ekstrakcji,
-            sciezka_pdf=sciezka,
+            sciezka_pdf=None if bez_obrazow else sciezka,
             limit_czasu=self._limit_czasu,
         )
         self.wyczysc_wynik()
@@ -551,12 +613,12 @@ class ZakladkaAnalizy(QWidget):
                 tresci = (
                     ocena.wartosc if ocena.wartosc is not None else "—",
                     ocena.dowod or "—",
-                    ("✓ " if ocena.poprawne else "⚠ ") + self._validation_message(ocena.komunikat),
                 )
                 for c, napis in enumerate(tresci, 1):
                     self.tabela_ai.setItem(
                         r, c, self._element_tabeli_ai(napis, edytowalny=(c == 1))
                     )
+                self.tabela_ai.setItem(r, 3, self._element_oceny(ocena))
             self.tabela_ai.resizeRowsToContents()
         finally:
             self._aktualizuje_tabele_ai = False

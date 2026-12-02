@@ -46,8 +46,7 @@ class ExtractionContextExceeded(InvalidResponse):
     def __init__(self):
         super().__init__(
             "Tekst nie mieści się w kontekście modelu. "
-            "Zaznacz krótszy obszar PDF i wybierz „Odczytaj zaznaczenie”, "
-            "a następnie ponów analizę."
+            "Zaznacz potrzebny fragment PDF i kliknij „Analizuj zaznaczony fragment”."
         )
 
 

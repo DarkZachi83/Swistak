@@ -18,6 +18,13 @@ początkujących „Wybrany model nie widzi obrazów” proponuje zainstalowane
 modele i polecenia instalacji dopasowane do pamięci RAM. Znacznik
 w Ustawieniach. Lista modeli w `uslugi/modele_wizji.json`.
 
+**Część 3 (decyzja użytkownika):** etap „Odczyt PDF / skanu” usunięty.
+Analiza AI sama odczytuje tekst (warstwa PDF / OCR), a **OCR jest wymagany**.
+Bez tekstu pojawia się poradnik instalacji Tesseracta lub OCR modelem.
+Karta TEKST w Analizie AI, QR i analiza zaznaczenia w karcie DANE.
+Walidacja: „zł” = PLN, kontrola pomylonych pól, krótkie oceny.
+Zasady do samouczka: [docs/SAMOUCZEK_NOTATKI.md](docs/SAMOUCZEK_NOTATKI.md).
+
 ## GUI — Dopracowanie i stabilizacja (16.11.2026)
 
 GUI-1 i GUI-2 przeszły lokalny odbiór. Po wstępnej weryfikacji GUI-3

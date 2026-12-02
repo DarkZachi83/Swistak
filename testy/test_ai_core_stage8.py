@@ -233,7 +233,7 @@ class TestKontekstEkstrakcji(unittest.TestCase):
                 )
             self.assertEqual(wyslij.call_count, 2)  # /api/show i /api/chat
             self.assertNotIn("DEMO-PRIVATE", str(wyjatek.exception))
-            self.assertIn("Odczytaj zaznaczenie", str(wyjatek.exception))
+            self.assertIn("Analizuj zaznaczony fragment", str(wyjatek.exception))
 
 
 class TestStage8SyntheticEndToEnd(unittest.TestCase):
