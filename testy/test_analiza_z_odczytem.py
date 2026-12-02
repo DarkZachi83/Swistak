@@ -242,13 +242,45 @@ class TestWarstwaTekstowaIDowodRozdzielony(unittest.TestCase):
                           return_value="Wartość do zapłaty: 87,40 zł (OCR)") as ocr:
                 wynik = odczytaj_pdf(pdf)
             ocr.assert_called_once()
-            self.assertEqual(wynik.strony[0].metoda, "ocr")
+            # Czytelne wiersze warstwy PDF zostają; OCR to oznaczone uzupełnienie.
+            self.assertEqual(wynik.strony[0].metoda, "tekst_ocr")
+            self.assertIn("Numer klienta: 12345", wynik.tekst_dla_llm)
+            self.assertIn("UZUPEŁNIENIE OCR", wynik.tekst_dla_llm)
+            self.assertIn("87,40 zł (OCR)", wynik.tekst_dla_llm)
+            self.assertNotIn("cid:", wynik.tekst_dla_llm)
+            # Dowód z warstwy PDF ma pierwszeństwo przed OCR.
+            from uslugi.analiza_llm import znajdz_dowod
+            self.assertEqual(znajdz_dowod("Numer klienta: 12345",
+                                          wynik.tekst_dla_llm).metoda, "tekst")
+            self.assertEqual(znajdz_dowod("Wartość do zapłaty: 87,40 zł",
+                                          wynik.tekst_dla_llm).metoda, "ocr")
             # Bez działającego OCR zostaje oczyszczony tekst, a nie śmieci.
             with patch("pdfplumber.page.Page.extract_text", return_value=self.SMIECI), \
                     patch("uslugi.odczyt_pdf._uruchom_ocr", return_value=""):
                 wynik = odczytaj_pdf(pdf)
             self.assertEqual(wynik.strony[0].metoda, "tekst")
             self.assertNotIn("cid:", wynik.tekst_dla_llm)
+
+    def test_strona_calkiem_nieczytelna_bierze_sam_ocr(self):
+        from PIL import Image
+        from uslugi.odczyt_pdf import odczytaj_pdf
+
+        with tempfile.TemporaryDirectory() as folder:
+            pdf = Path(folder) / "syntetyczny.pdf"
+            Image.new("RGB", (300, 400), "white").save(pdf)
+            with patch("pdfplumber.page.Page.extract_text",
+                       return_value="(cid:1)(cid:2) " * 400 + "\nab"), \
+                    patch("uslugi.odczyt_pdf._uruchom_ocr",
+                          return_value="Do zapłaty: 87,40 zł"):
+                wynik = odczytaj_pdf(pdf)
+        self.assertEqual(wynik.strony[0].metoda, "ocr")
+        self.assertNotIn("UZUPEŁNIENIE", wynik.tekst_dla_llm)
+
+    def test_polecenie_kaze_brac_cyfry_z_warstwy_pdf(self):
+        system = przygotuj_zapytanie("=== STRONA 1 (metoda: tekst) ===\nx", ["Gaz"],
+                                     "demo", obraz=True)["messages"][-1]["content"]
+        self.assertIn("DOKŁADNA warstwa PDF", system)
+        self.assertNotIn("przepisz dowód tak jak w OCR", system)
 
     def test_kwota_rozdzielona_od_etykiety(self):
         from uslugi.analiza_llm import znajdz_dowod

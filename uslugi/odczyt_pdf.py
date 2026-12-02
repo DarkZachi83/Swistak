@@ -87,6 +87,8 @@ class WynikOdczytu:
 
 _CID = re.compile(r"\(cid:\d+\)\s?")
 PROG_SMIECI = 0.3  # udział usuniętych znaków, od którego strona idzie do OCR
+# Znacznik uzupełnienia OCR po dokładnej warstwie tekstowej tej samej strony.
+ZNACZNIK_UZUPELNIENIA_OCR = "[UZUPEŁNIENIE OCR — może zawierać błędy odczytu]"
 
 
 def oczysc_warstwe_tekstowa(tekst: str) -> tuple[str, float]:
@@ -283,8 +285,9 @@ def odczytaj_pdf(
                 prog = 4 if obszar else 15
                 metoda = "tekst" if len(tekst) >= prog else "brak"
                 if metoda == "tekst" and smieci >= PROG_SMIECI and z_ocr:
-                    # Warstwa w dużej części nieczytelna (np. obrócone blankiety):
-                    # OCR obrazu strony, a gdy zawiedzie — oczyszczony tekst.
+                    # Warstwa w dużej części nieczytelna (np. obrócone blankiety).
+                    # Czytelne wiersze warstwy PDF są DOKŁADNE (cyfry kont, kwot),
+                    # więc zostają; OCR jest tylko oznaczonym uzupełnieniem.
                     _sprawdz_anulowanie(przerwij)
                     try:
                         tekst_ocr, metoda_ocr = ocr_strony(numer, prog)
@@ -293,7 +296,9 @@ def odczytaj_pdf(
                     except BladOdczytu:
                         tekst_ocr = ""
                     if len(tekst_ocr) >= prog:
-                        tekst, metoda = tekst_ocr, metoda_ocr
+                        tekst = (f"{tekst}\n\n{ZNACZNIK_UZUPELNIENIA_OCR}\n{tekst_ocr}"
+                                 if len(tekst) >= prog else tekst_ocr)
+                        metoda = ("tekst_" if len(tekst) > len(tekst_ocr) else "") + metoda_ocr
                 if metoda == "brak" and z_ocr:
                     _sprawdz_anulowanie(przerwij)
                     tekst_ocr, metoda_ocr = ocr_strony(numer, prog)
