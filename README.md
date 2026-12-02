@@ -24,7 +24,7 @@
 | **Archiwum PDF** | Przechowuje niezmienione oryginały, używa **SHA-256** do kontroli integralności i wykrywa ponowny import identycznego dokumentu. |
 | **Kopie zapasowe** | **Plik → Utwórz kopię zapasową… / Przywróć kopię zapasową…**: ZIP z migawką SQLite, PDF-ami, wzorcami z historią i ustawieniami. Manifest SHA-256, kontrola przed przywróceniem i zachowanie poprzedniego katalogu. |
 | **Wyczyszczenie danych** | **Plik → Wyczyść bazę danych…**: usunięcie faktur, archiwum PDF, własnych kategorii i wzorców po obowiązkowym backupie ZIP, sprawdzeniu jego integralności, wpisaniu frazy potwierdzającej i końcowym ostrzeżeniu. Ustawienia języka i modelu pozostają. |
-| **PDF i OCR** | Odczytuje warstwę tekstową PDF albo rozpoznaje skany przez **Tesseract**. Pozwala również zaznaczać i odczytywać fragment dokumentu. |
+| **PDF i OCR** | Odczytuje warstwę tekstową PDF albo rozpoznaje skany przez **Tesseract** lub **lokalny model vision** (Ollama). Pozwala również zaznaczać i odczytywać fragment dokumentu. |
 | **Kody QR** | Lokalnie dekoduje QR na stronach PDF, rozpoznaje wybrane polskie formaty płatności i umożliwia przeniesienie kwoty i konta do formularza po osobnym potwierdzeniu. |
 | **Lokalna AI** | Analizuje tekst rachunku przez **Ollamę** i proponuje wartości pól formularza. |
 | **Kontrola użytkownika** | Waliduje strukturę odpowiedzi AI i wybrane pola. **Dopiero człowiek zatwierdza dane i zapisuje rachunek.** |
@@ -85,18 +85,42 @@ Model `gemma3:4b` jest modelem testowym; wymagania pamięci i szybkość działa
 
 Przy krótszych fakturach Świstak używa okna do **8 192 tokenów**. Dla dłuższego tekstu może poprosić Ollamę o **16 384 tokenów**, jeśli model obsługuje taki kontekst. Przy tym samym modelu i ustawieniach podwojenie okna może wymagać około dwukrotnie więcej pamięci na samą pamięć podręczną kontekstu (KV cache). Całkowite użycie RAM i VRAM zależy też od rozmiaru modelu. Przy małym zapasie VRAM Ollama może przenieść część obliczeń na CPU, co wydłuża analizę. [Dokumentacja kontekstu Ollamy](https://docs.ollama.com/context-length)
 
-## Analiza faktury z obrazu (OCR jako dodatkowe źródło)
+## Analiza faktury: obrazy stron + odczytany tekst
 
 Po imporcie PDF lokalny model z funkcją **vision** analizuje obrazy
 wszystkich stron faktury, uwzględniając układ tabel, nagłówki i wyróżnienia.
-**OCR jest opcjonalny** — można uruchomić analizę bez odczytu tekstu.
-Gdy OCR nie potwierdza dowodu wskazanego na obrazie, sugestia wymaga
-ręcznego potwierdzenia z oryginalnym PDF-em. Wybierz model Ollamy
-obsługujący obrazy, np. `gemma3:4b`; zwykły model tekstowy nie zastąpi
-automatycznie analizy obrazu. Obowiązuje limit **6 stron PDF**.
-Świstak nie pomija kolejnych stron po cichu i nie wysyła faktur do chmury.
-Obrazy powstają tymczasowo w pamięci operacyjnej. Analiza wizualna
-może zużywać więcej RAM/VRAM i trwać dłużej niż analiza samego tekstu.
+**Tekst odczytu** (warstwa PDF, Tesseract lub OCR modelem) jest przekazywany
+modelowi jako materiał pomocniczy i niezależnie sprawdza każdy dowód.
+Analiza działa też bez odczytu, ale wtedy sugestie wymagają ręcznego
+potwierdzenia z oryginalnym PDF-em.
+
+- **Model tekstowy** (bez obsługi obrazów): gdy Ollama odrzuci obrazy,
+  Świstak automatycznie analizuje odczytany tekst i informuje o tym.
+- **Za duże obrazy** dla okna kontekstu: najpierw ponowna próba
+  z mniejszymi obrazami, dopiero potem sam tekst.
+- **Porównanie dowodów** toleruje różnice OCR (polskie znaki, odstępy,
+  przecinek/kropka, pojedyncze błędne litery), ale cyfry kwot, dat i kont
+  muszą się zgadzać dokładnie.
+
+Obowiązuje limit **6 stron PDF**. Świstak nie pomija kolejnych stron po
+cichu i nie wysyła faktur do chmury. Obrazy powstają tymczasowo w pamięci
+operacyjnej. Limit czasu analizy (60–1800 s, domyślnie 300 s) ustawisz
+w **Ustawieniach**.
+
+### OCR lokalnym modelem
+
+W **Ustawieniach → Odczyt OCR i analiza AI** wybierz silnik OCR dla stron
+bez warstwy tekstowej:
+
+| Silnik | Działanie |
+| --- | --- |
+| **Automatycznie** (domyślnie) | Tesseract, a gdy go brak lub nic nie odczytał — lokalny model vision |
+| **Tylko Tesseract** | Dotychczasowe zachowanie |
+| **Tylko lokalny model** | Model Ollamy z obsługą obrazów (np. `gemma3:4b`) przepisuje strony |
+
+Strony przepisane przez model są oznaczone **OCR modelu AI**. Dowód
+potwierdzony wyłącznie takim odczytem dostaje osobne ostrzeżenie, bo
+nie jest to niezależna kontrola. Szczegóły: [OCR lokalnym modelem](docs/OCR_MODEL_LOKALNY.md).
 
 ## Analiza AI — DANE i AGENT
 

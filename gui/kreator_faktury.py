@@ -145,6 +145,7 @@ class KreatorFaktury(QScrollArea):
 
         self.karty = QStackedWidget()
         self.odczyt = ZakladkaOdczytu()
+        self.odczyt.wczytaj_ustawienia(prefs)
         self.analiza = ZakladkaAnalizy(self.rejestr, self.magazyn_wzorcow, prefs)
         self.karty.addWidget(self.odczyt)
         self.karty.addWidget(self.analiza)
@@ -265,6 +266,7 @@ class KreatorFaktury(QScrollArea):
 
     def wczytaj_ustawienia_modeli(self, prefs: dict[str, str]) -> None:
         self.analiza.wczytaj_ustawienia(prefs)
+        self.odczyt.wczytaj_ustawienia(prefs)
 
     def zamknij_dokument(self) -> None:
         """Zwolnij uchwyt podglądu PDF przed podmianą katalogu danych."""

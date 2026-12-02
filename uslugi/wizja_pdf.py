@@ -14,16 +14,61 @@ from pathlib import Path
 from PIL import Image
 
 from ai_core.errors import TaskCancelled
+from uslugi.geometria import Zaznaczenie
 from uslugi.rasteryzacja import _BLOKADA_PDFIUM, rasteryzuj_strone
 
 MAKS_STRON_WIZJI = 6
 MAKS_BOK_OBRAZU = 1600
+# Mniejszy wariant, gdy obrazy nie mieszczą się w kontekście modelu.
+MAKS_BOK_OBRAZU_ZMNIEJSZONY = 1100
 MAKS_BAJTOW_OBRAZU = 2_000_000
 MAKS_BAJTOW_CALOSCI = 9_000_000
 
 
+def _koduj_jpeg(obraz: Image.Image, maks_bok: int) -> bytes:
+    obraz.thumbnail((maks_bok, maks_bok), Image.Resampling.LANCZOS)
+    bufor = io.BytesIO()
+    obraz.save(bufor, format="JPEG", quality=80)
+    dane = bufor.getvalue()
+    if len(dane) > MAKS_BAJTOW_OBRAZU:
+        bufor = io.BytesIO()
+        obraz.save(bufor, format="JPEG", quality=60)
+        dane = bufor.getvalue()
+    return dane
+
+
+def obraz_do_ocr(
+    sciezka: str | Path, numer_strony: int, obszar: Zaznaczenie | None = None,
+    *, maks_bok: int = MAKS_BOK_OBRAZU, dpi: int = 200,
+) -> str:
+    """Jedna strona (lub zaznaczony fragment) jako base64 JPEG dla OCR modelem.
+
+    Obraz istnieje wyłącznie w pamięci; nic nie trafia na dysk.
+    """
+    with rasteryzuj_strone(Path(sciezka).expanduser(), numer_strony, dpi=dpi) as oryginal:
+        if obszar is not None:
+            szer, wys = oryginal.size
+            ramka = (
+                round(obszar.lewo * szer), round(obszar.gora * wys),
+                round(obszar.prawo * szer), round(obszar.dol * wys),
+            )
+            if ramka[2] <= ramka[0] or ramka[3] <= ramka[1]:
+                raise ValueError("Zaznaczony obszar ma zerowy rozmiar")
+            obraz = oryginal.crop(ramka)
+        else:
+            obraz = oryginal.copy()
+    try:
+        dane = _koduj_jpeg(obraz, maks_bok)
+    finally:
+        obraz.close()
+    if len(dane) > MAKS_BAJTOW_OBRAZU:
+        raise ValueError("Obraz strony jest zbyt duży do bezpiecznego odczytu AI")
+    return base64.b64encode(dane).decode("ascii")
+
+
 def przygotuj_obrazy_faktury(
     sciezka: str | Path, *, przerwij: threading.Event | None = None,
+    maks_bok: int = MAKS_BOK_OBRAZU,
 ) -> list[str]:
     """Zakoduj WSZYSTKIE strony PDF albo zgłoś jawny błąd limitu."""
     plik = Path(sciezka).expanduser()
@@ -48,17 +93,7 @@ def przygotuj_obrazy_faktury(
         with rasteryzuj_strone(plik, numer, dpi=150) as oryginal:
             obraz = oryginal.copy()
             try:
-                obraz.thumbnail(
-                    (MAKS_BOK_OBRAZU, MAKS_BOK_OBRAZU),
-                    Image.Resampling.LANCZOS,
-                )
-                bufor = io.BytesIO()
-                obraz.save(bufor, format="JPEG", quality=80)
-                dane = bufor.getvalue()
-                if len(dane) > MAKS_BAJTOW_OBRAZU:
-                    bufor = io.BytesIO()
-                    obraz.save(bufor, format="JPEG", quality=60)
-                    dane = bufor.getvalue()
+                dane = _koduj_jpeg(obraz, maks_bok)
             finally:
                 obraz.close()
         razem += len(dane)

@@ -5,13 +5,14 @@ from __future__ import annotations
 from PySide6.QtCore import QThreadPool, Slot
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGroupBox,
-    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSpinBox,
+    QVBoxLayout, QWidget,
 )
 
 from gui.dialog_modele_lokalne import DialogModeleLokalne
 from gui.modele_worker import ZadanieListyOllama
 from i18n import t
-from ustawienia import SPECIALIST_ROLES
+from ustawienia import AI_TIMEOUT_RANGE, DEFAULTS, OCR_ENGINES, SPECIALIST_ROLES
 
 
 class Ustawienia(QWidget):
@@ -82,6 +83,31 @@ class Ustawienia(QWidget):
             roles.addRow(self._etykieta("settings.specialists." + rola), combo)
             self.wybor_roli[rola] = combo
         layout.addWidget(self.specjalisci)
+
+        self.grupa_ocr = QGroupBox()
+        self.grupa_ocr.setObjectName("ustawieniaOCR")
+        ocr = QFormLayout(self.grupa_ocr)
+        ocr.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.silnik_ocr = QComboBox()
+        self.silnik_ocr.setObjectName("ustawieniaSilnikOCR")
+        for silnik in OCR_ENGINES:
+            self.silnik_ocr.addItem("", silnik)
+        ocr.addRow(self._etykieta("settings.ocr.engine"), self.silnik_ocr)
+        self.model_ocr = QComboBox()
+        self.model_ocr.setObjectName("ustawieniaModelOCR")
+        self.model_ocr.addItem("", "")
+        self.model_ocr.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.model_ocr.setMinimumContentsLength(22)
+        ocr.addRow(self._etykieta("settings.ocr.model"), self.model_ocr)
+        self.limit_czasu = QSpinBox()
+        self.limit_czasu.setObjectName("ustawieniaLimitCzasuAI")
+        self.limit_czasu.setRange(*AI_TIMEOUT_RANGE)
+        self.limit_czasu.setSingleStep(30)
+        ocr.addRow(self._etykieta("settings.ai_timeout"), self.limit_czasu)
+        opis_ocr = self._etykieta("settings.ocr.hint")
+        opis_ocr.setObjectName("ustawieniaOpisOCR")
+        ocr.addRow(opis_ocr)
+        layout.addWidget(self.grupa_ocr)
         layout.addWidget(self._etykieta("settings.data_dir"))
         folder = QLineEdit(str(katalog))
         folder.setReadOnly(True)
@@ -114,6 +140,13 @@ class Ustawienia(QWidget):
         self.specjalisci.setTitle(t("settings.specialists.title"))
         for selector in self.wybor_roli.values():
             selector.setItemText(0, t("settings.specialists.default"))
+        self.grupa_ocr.setTitle(t("settings.ocr.title"))
+        for indeks in range(self.silnik_ocr.count()):
+            self.silnik_ocr.setItemText(
+                indeks, t("settings.ocr.engine_" + self.silnik_ocr.itemData(indeks))
+            )
+        self.model_ocr.setItemText(0, t("settings.ocr.model_default"))
+        self.limit_czasu.setSuffix(" s")
         self.btn_wzorce.setText(t("patterns.manage"))
         self.buttons.button(QDialogButtonBox.StandardButton.Save).setText(t("settings.apply"))
         self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(t("settings.cancel"))
@@ -123,6 +156,8 @@ class Ustawienia(QWidget):
     def wczytaj(self, prefs, model):
         self._stan = {"ollama_model": model, "model_scan_dir": prefs.get("model_scan_dir", "")}
         self._stan.update({"model_" + r: prefs.get("model_" + r, "") for r in SPECIALIST_ROLES})
+        for klucz in ("ocr_engine", "ocr_model", "ai_timeout_s"):
+            self._stan[klucz] = prefs.get(klucz, DEFAULTS[klucz])
         self._przywroc()
 
     def _przywroc(self):
@@ -135,6 +170,16 @@ class Ustawienia(QWidget):
             if selector.findData(wybrany) < 0:
                 selector.addItem(wybrany, wybrany)
             selector.setCurrentIndex(selector.findData(wybrany))
+        indeks = self.silnik_ocr.findData(self._stan.get("ocr_engine", DEFAULTS["ocr_engine"]))
+        self.silnik_ocr.setCurrentIndex(max(indeks, 0))
+        model_ocr = self._stan.get("ocr_model", "")
+        if self.model_ocr.findData(model_ocr) < 0:
+            self.model_ocr.addItem(model_ocr, model_ocr)
+        self.model_ocr.setCurrentIndex(self.model_ocr.findData(model_ocr))
+        try:
+            self.limit_czasu.setValue(int(self._stan.get("ai_timeout_s", DEFAULTS["ai_timeout_s"])))
+        except ValueError:
+            self.limit_czasu.setValue(int(DEFAULTS["ai_timeout_s"]))
 
     def _ustaw_status(self, klucz, **pola):
         self._status = (klucz, pola)
@@ -163,7 +208,7 @@ class Ustawienia(QWidget):
         self.model.clear()
         self.model.addItems(list(unique.values()))
         self.model.setCurrentText(selected)
-        for selector in self.wybor_roli.values():
+        for selector in (*self.wybor_roli.values(), self.model_ocr):
             for name in names:
                 if isinstance(name, str) and 0 < len(name.strip()) <= 120:
                     if selector.findData(name.strip()) < 0:
@@ -199,6 +244,11 @@ class Ustawienia(QWidget):
             return
         zmiany = {"ollama_model": name, "model_scan_dir": self.katalog_modeli.text()}
         zmiany.update({"model_" + r: c.currentData() or "" for r, c in self.wybor_roli.items()})
+        zmiany.update({
+            "ocr_engine": self.silnik_ocr.currentData() or DEFAULTS["ocr_engine"],
+            "ocr_model": self.model_ocr.currentData() or "",
+            "ai_timeout_s": str(self.limit_czasu.value()),
+        })
         if self.zapisz(zmiany):
             self.wczytaj(zmiany, name)
             self._ustaw_status("settings.saved")

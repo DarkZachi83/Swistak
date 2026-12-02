@@ -10,10 +10,31 @@ from pathlib import Path
 
 SPECIALIST_ROLES = ("extractor", "verifier", "financial_analyst", "cycle_analyst")
 SPECIALIST_KEYS = tuple("model_" + role for role in SPECIALIST_ROLES)
+OCR_ENGINES = ("auto", "tesseract", "model")
+AI_TIMEOUT_RANGE = (60, 1800)  # sekundy; analiza obrazów na CPU bywa długa
 DEFAULTS = {
     "language": "", "ollama_model": "gemma3:4b", "model_scan_dir": "",
     **{key: "" for key in SPECIALIST_KEYS},
+    # auto: Tesseract, a gdy go brak lub nic nie odczytał — model lokalny.
+    "ocr_engine": "auto", "ocr_model": "", "ai_timeout_s": "300",
 }
+
+
+def limit_czasu_ai(prefs: dict[str, str]) -> int:
+    """Limit czasu analizy AI w sekundach (zawsze w dozwolonym zakresie)."""
+    try:
+        return _limit_czasu(prefs.get("ai_timeout_s", DEFAULTS["ai_timeout_s"]))
+    except ValueError:
+        return int(DEFAULTS["ai_timeout_s"])
+
+
+def _limit_czasu(value: str) -> int:
+    text = value.strip() if isinstance(value, str) else ""
+    if not text.isdigit() or not AI_TIMEOUT_RANGE[0] <= int(text) <= AI_TIMEOUT_RANGE[1]:
+        raise ValueError(
+            f"Limit czasu AI: {AI_TIMEOUT_RANGE[0]}–{AI_TIMEOUT_RANGE[1]} sekund"
+        )
+    return int(text)
 
 
 def modele_specjalistyczne(prefs: dict[str, str]) -> dict[str, str]:
@@ -43,6 +64,12 @@ def _normalizuj_wartosc(key: str, value: str) -> str:
         if len(value) > 2048:
             raise ValueError("Za długa ścieżka katalogu modeli")
         return value
+    if key == "ocr_engine":
+        if value not in OCR_ENGINES:
+            raise ValueError("Nieprawidłowy silnik OCR")
+        return value
+    if key == "ai_timeout_s":
+        return str(_limit_czasu(value))
     model = value.strip()
     if len(model) > 120 or (key == "ollama_model" and not model):
         raise ValueError(f"Nieprawidłowa nazwa modelu: {key}")

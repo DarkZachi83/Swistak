@@ -95,8 +95,12 @@ class TestEkstrakcjaWizyjna(unittest.TestCase):
                 sciezka_pdf=Path("/syntetyczny.pdf"),
             )
         self.assertTrue(wynik.oceny["kwota_do_zaplaty"].poprawne)
-        # OCR weryfikuje lokalnie gotowy wynik; nie jest podpowiedzią dla VLM.
-        self.assertNotIn("124,50", request.call_args.args[1]["messages"][-1]["content"])
+        # Tryb hybrydowy: OCR trafia do modelu jako materiał pomocniczy,
+        # a aplikacja i tak niezależnie sprawdza dowody w odczycie.
+        ostatnia = request.call_args.args[1]["messages"][-1]
+        self.assertIn("124,50", ostatnia["content"])
+        self.assertIn("POMOCNICZY TEKST OCR", ostatnia["content"])
+        self.assertEqual(ostatnia["images"], ["ZmFrZQ=="])
 
     def test_gemma3_analizuje_obraz_mimo_niepelnych_capabilities(self):
         for show in (

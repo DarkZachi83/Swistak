@@ -41,6 +41,8 @@ class ZakladkaAnalizy(QWidget):
         "Brak potwierdzenia w tekście": "validation.evidence",
         "Dowód z obrazu niepotwierdzony przez OCR — sprawdź w PDF": "validation.image_unverified",
         "Format poprawny — zweryfikuj z PDF": "validation.valid",
+        "Potwierdzone tylko przez OCR modelu AI — sprawdź w PDF": "validation.ocr_ai_only",
+        "Dowód zgodny z OCR w przybliżeniu — sprawdź w PDF": "validation.approximate",
         "Potwierdzone ręcznie z PDF — sprawdź przed zapisem": "validation.manual",
         "Wartość niezgodna z fragmentem źródłowym": "validation.value_mismatch",
         "Okres niezgodny z miesiącem rozliczeniowym w PDF": "validation.billing_month",
@@ -245,6 +247,9 @@ class ZakladkaAnalizy(QWidget):
     def wczytaj_ustawienia(self, prefs: dict) -> None:
         self.ed_model.setText(prefs.get("ollama_model", "gemma3:4b"))
         self._model_ekstrakcji = prefs.get("model_extractor") or None
+        from ustawienia import limit_czasu_ai
+
+        self._limit_czasu = limit_czasu_ai(prefs)
 
     def ustaw_wejscie(self, dokument_id: int | None, tekst: str, *, odczyt_trwa: bool) -> None:
         self._dokument_id = dokument_id
@@ -384,7 +389,7 @@ class ZakladkaAnalizy(QWidget):
             dane, self._tekst,
             [wiersz["nazwa"] for wiersz in self.rejestr.kategorie()],
             potwierdzone_recznie=self._pola_potwierdzone_recznie,
-            obraz=self._analiza.zrodlo == "obraz",
+            obraz=self._analiza.z_obrazu,
         )
         self._analiza = AnalizaModelu(self._analiza.model, oceny, self._analiza.zrodlo)
         self._aktualizuje_tabele_ai = True
@@ -502,6 +507,7 @@ class ZakladkaAnalizy(QWidget):
             wzorzec=self._aktywny_wzorzec,
             model_ekstrakcji=self._model_ekstrakcji,
             sciezka_pdf=sciezka,
+            limit_czasu=self._limit_czasu,
         )
         self.wyczysc_wynik()
         self._zadanie_ai = zadanie
@@ -546,7 +552,10 @@ class ZakladkaAnalizy(QWidget):
             self.tabela_ai.resizeRowsToContents()
         finally:
             self._aktualizuje_tabele_ai = False
-        self._message("ai.done", model=wynik.model, count=ile, total=len(POLA))
+        self._message(
+            "ai.done_text_fallback" if wynik.zrodlo == "tekst_awaryjny" else "ai.done",
+            model=wynik.model, count=ile, total=len(POLA),
+        )
         self.zakladki_ai.setCurrentIndex(0)
         self.stan_pracy_zmieniony.emit()
 
