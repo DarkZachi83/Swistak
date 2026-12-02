@@ -272,6 +272,14 @@ class TestWarstwaTekstowaIDowodRozdzielony(unittest.TestCase):
         self.assertGreater(udzial, PROG_SMIECI)
         self.assertEqual(oczysc_warstwe_tekstowa("Zwykły czytelny tekst faktury")[1], 0.0)
 
+    def test_sklejone_daty_z_tabeli_sa_rozdzielane(self):
+        from uslugi.analiza_llm import jedyna_data_w_dowodzie
+        from uslugi.odczyt_pdf import oczysc_warstwe_tekstowa
+
+        czysty, _ = oczysc_warstwe_tekstowa("Opłata stała 01.02.202628.02.2026 2,0000 mc")
+        self.assertIn("01.02.2026 28.02.2026", czysty)
+        self.assertIsNone(jedyna_data_w_dowodzie(czysty))  # dwie daty, nie jedna
+
     def test_nieczytelna_warstwa_idzie_do_ocr(self):
         from PIL import Image
         from uslugi.odczyt_pdf import odczytaj_pdf

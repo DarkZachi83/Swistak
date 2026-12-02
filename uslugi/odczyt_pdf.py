@@ -86,6 +86,7 @@ class WynikOdczytu:
 
 
 _CID = re.compile(r"\(cid:\d+\)\s?")
+_SKLEJONE_DATY = re.compile(r"(\d{2}\.\d{2}\.\d{4})(?=\d{2}\.\d{2}\.\d{4})")
 PROG_SMIECI = 0.3  # udział usuniętych znaków, od którego strona idzie do OCR
 # Znacznik uzupełnienia OCR po dokładnej warstwie tekstowej tej samej strony.
 ZNACZNIK_UZUPELNIENIA_OCR = "[UZUPEŁNIENIE OCR — może zawierać błędy odczytu]"
@@ -101,6 +102,8 @@ def oczysc_warstwe_tekstowa(tekst: str) -> tuple[str, float]:
     """
     if not tekst:
         return "", 0.0
+    # Sklejone daty z kolumn tabeli („01.09.202531.10.2025”) → dwie daty.
+    tekst = _SKLEJONE_DATY.sub(r"\1 ", tekst)
     bez_cid = _CID.sub("", tekst)
     wiersze = []
     for wiersz in bez_cid.splitlines():
