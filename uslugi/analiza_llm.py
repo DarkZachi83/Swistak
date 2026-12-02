@@ -211,6 +211,33 @@ _ETYKIETY_DAT = {
 }
 
 
+_FORMA_PRAWNA = re.compile(
+    r"([^\n,;:]*?\b(?:sp\.\s?z\s?o\.\s?o\.|spółka\s+z\s+ograniczoną\s+odpowiedzialnością|"
+    r"s\.\s?a\.|sp\.\s?j\.|sp\.\s?k\.|sp\.\s?p\.|s\.\s?c\.))", re.IGNORECASE,
+)
+_ETYKIETY_STRON = re.compile(r"^\s*(sprzedawca|wystawca|dostawca|sprzedający)\s*:?\s*", re.I)
+
+
+def nazwa_firmy_z_dowodu(wartosc: str, dowod: str) -> str | None:
+    """Pełna nazwa firmy z cytatu modelu, gdy model podał tylko logo/skrót.
+
+    Zwraca nazwę wyłącznie wtedy, gdy cytat zawiera nazwę z formą prawną
+    (np. „sp. z o.o.”, „S.A.”) i ma z wartością modelu wspólne słowo.
+    Nie zgaduje — przepisuje dosłowny fragment dowodu.
+    """
+    if not dowod:
+        return None
+    for trafienie in _FORMA_PRAWNA.finditer(dowod):
+        kandydat = _ETYKIETY_STRON.sub("", " ".join(trafienie.group(1).split())).strip()
+        if len(kandydat) < 5 or len(kandydat) > 200:
+            continue
+        slowa_wartosci = {w for w in _tekst_tolerancyjny(wartosc).split() if len(w) >= 3}
+        slowa_kandydata = set(_tekst_tolerancyjny(kandydat).split())
+        if slowa_wartosci & slowa_kandydata:
+            return kandydat
+    return None
+
+
 def _sprawdz_sens_dowodu(nazwa: str, wartosc: str, dowod: str) -> str | None:
     """Wykryj oczywistą pomyłkę pola (np. data sprzedaży jako data wystawienia).
 
@@ -321,6 +348,12 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
             odpowiedzi[nazwa] = OcenaPola(None, dowod, False, "Brak danych — uzupełnij ręcznie")
             continue
         wartosc = wartosc.strip()
+        poprawiono_z_dowodu = False
+        if (nazwa == "dostawca" and nazwa not in potwierdzone_recznie and dowod
+                and not _wartosc_jest_w_dowodzie(nazwa, wartosc, dowod)):
+            pelna = nazwa_firmy_z_dowodu(wartosc, dowod)
+            if pelna is not None:
+                wartosc, poprawiono_z_dowodu = pelna, True
         potwierdzenie = None
         if nazwa not in potwierdzone_recznie:
             potwierdzenie = znajdz_dowod(dowod or "", tekst)
@@ -367,6 +400,8 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
                 raise ValueError("Wartość niezgodna z fragmentem źródłowym")
             if nazwa in potwierdzone_recznie:
                 komunikat = "Potwierdzone ręcznie z PDF — sprawdź przed zapisem"
+            elif poprawiono_z_dowodu:
+                komunikat = "Pełna nazwa firmy przepisana z dowodu — sprawdź"
             elif potwierdzenie is not None and potwierdzenie.metoda == "ocr_ai":
                 komunikat = "Potwierdzone tylko przez OCR modelu AI — sprawdź w PDF"
             elif potwierdzenie is not None and potwierdzenie.poziom == "przyblizony":
@@ -450,7 +485,9 @@ def przygotuj_zapytanie(
         "lub „Wystawca” (nigdy kwota ani nabywca); data_wystawienia to „Data "
         "wystawienia” lub data przy numerze faktury („z dnia DD.MM.RRRR”) — "
         "NIE „Data sprzedaży”; kwota_do_zaplaty to np. „Do zapłaty”, „Łącznie "
-        "do zapłaty”, „Razem do zapłaty”; numer faktury przepisuj ze wszystkimi "
+        "do zapłaty”, „Razem do zapłaty” — w wartości podaj samą liczbę, bez „zł”; "
+        "dostawca to PEŁNA nazwa firmy z formą prawną (np. „sp. z o.o.”, „S.A.”), "
+        "nie napis z logo; numer faktury przepisuj ze wszystkimi "
         "ukośnikami i literami. "
         "W polu kategoria_sugerowana użyj WYŁĄCZNIE jednej z podanych kategorii "
         "lub null. Jeśli żadna nie pasuje, wybierz null. "

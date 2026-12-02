@@ -70,6 +70,8 @@ class ZakladkaAnalizy(QWidget):
         "Nazwa dostawcy wygląda na kwotę lub liczbę": "validation.supplier_number",
         "Dowód dotyczy daty sprzedaży, nie wystawienia": "validation.sale_date",
         "Dowód wskazuje inne pole niż to": "validation.wrong_label",
+        "Pełna nazwa firmy przepisana z dowodu — sprawdź": "validation.name_from_evidence",
+        "Kwota musi mieć postać np. 123,45 (maksymalnie 2 miejsca po przecinku)": "validation.amount_format",
     }
     _AI_FIELDS = {
         "dostawca": "ai.label.supplier",

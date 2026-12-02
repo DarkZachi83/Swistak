@@ -23,6 +23,7 @@ from gui.analiza_worker import ZadanieAnalizy
 from gui.odczyt_worker import ZadanieOdczytu
 
 TEKST = ("Sprzedawca: Syntetyczna Energia sp. z o.o.\n"
+         "ul. Przykładowa 1, 00-001 Miasto\n"
          "Faktura VAT nr S/1234/2026 z dnia 05.03.2026\n"
          "Data sprzedaży: 28.02.2026\n"
          "Razem do zapłaty: 87,40 zł\nTermin płatności: 20.03.2026")
@@ -201,9 +202,28 @@ class TestWalidacjaPolskichFaktur(unittest.TestCase):
             "S1234/2026", "Faktura VAT nr S1234/2026 z dnia 05.03.2026"))
         self.assertFalse(oceny["numer_faktury"].poprawne)
 
+    def test_kwota_z_dopisanym_zl(self):
+        oceny = self.ocen(kwota_do_zaplaty=("87,40 zł", "Razem do zapłaty: 87,40 zł"),
+                          waluta=("PLN", "Razem do zapłaty: 87,40 zł"))
+        self.assertTrue(oceny["kwota_do_zaplaty"].poprawne)
+        self.assertEqual(oceny["kwota_do_zaplaty"].wartosc, "87,40")
+
+    def test_pelna_nazwa_firmy_z_dowodu_zamiast_logo(self):
+        oceny = self.ocen(dostawca=(
+            "Syntetyczna GRUPA",
+            "Syntetyczna Energia sp. z o.o.\nul. Przykładowa 1, 00-001 Miasto"))
+        self.assertTrue(oceny["dostawca"].poprawne)
+        self.assertEqual(oceny["dostawca"].wartosc, "Syntetyczna Energia sp. z o.o.")
+        self.assertIn("z dowodu", oceny["dostawca"].komunikat)
+
+    def test_nazwa_bez_zwiazku_z_dowodem_nie_jest_podmieniana(self):
+        oceny = self.ocen(dostawca=("Jan Nabywca", "Syntetyczna Energia sp. z o.o."))
+        self.assertFalse(oceny["dostawca"].poprawne)
+        self.assertEqual(oceny["dostawca"].wartosc, "Jan Nabywca")
+
     def test_polecenie_zawiera_slownictwo_polskich_faktur(self):
         system = przygotuj_zapytanie(TEKST, ["Energia"], "demo", obraz=True)["messages"][0]["content"]
-        for fraza in ("Sprzedawca", "z dnia", "Data sprzedaży", "zł"):
+        for fraza in ("Sprzedawca", "z dnia", "Data sprzedaży", "zł", "sp. z o.o.", "logo"):
             self.assertIn(fraza, system)
 
 

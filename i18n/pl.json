@@ -707,5 +707,9 @@
   "validation.invoice_length.short": "Za długie",
   "validation.supplier_number.short": "To nie nazwa firmy",
   "validation.sale_date.short": "To data sprzedaży",
-  "validation.wrong_label.short": "Inne pole?"
+  "validation.wrong_label.short": "Inne pole?",
+  "validation.name_from_evidence": "Model podał skrót lub napis z logo — Świstak przepisał pełną nazwę firmy z dowodu. Sprawdź w PDF.",
+  "validation.name_from_evidence.short": "Nazwa z dowodu — sprawdź",
+  "validation.amount_format": "Kwota musi mieć postać np. 123,45 (maksymalnie 2 miejsca po przecinku).",
+  "validation.amount_format.short": "Zły format kwoty"
 }

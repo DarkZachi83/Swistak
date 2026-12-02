@@ -707,5 +707,9 @@
   "validation.invoice_length.short": "Too long",
   "validation.supplier_number.short": "Not a company name",
   "validation.sale_date.short": "This is the sale date",
-  "validation.wrong_label.short": "Other field?"
+  "validation.wrong_label.short": "Other field?",
+  "validation.name_from_evidence": "The model gave an abbreviation or logo text — Świstak copied the full company name from the evidence. Check the PDF.",
+  "validation.name_from_evidence.short": "Name from evidence — review",
+  "validation.amount_format": "The amount must look like 123.45 (at most 2 decimal places).",
+  "validation.amount_format.short": "Bad amount format"
 }

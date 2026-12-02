@@ -61,8 +61,16 @@ def _klucz_faktury(wartosc: str) -> str:
     return " ".join(wartosc.split()).casefold()
 
 
+_WALUTA_KWOTY = re.compile(
+    r"^(?:pln|zł|zl)\s*|\s*(?:pln|zł\.?|zl\.?|złotych|złote|złoty)$", re.IGNORECASE,
+)
+
+
 def kwota_na_grosze(tekst: str) -> int:
-    znormalizowana = tekst.strip().replace("\u00a0", "").replace(" ", "")
+    """Kwota w groszach; dopuszcza oznaczenie waluty PLN/zł przed lub po liczbie."""
+    znormalizowana = tekst.strip().replace("\u00a0", " ")
+    znormalizowana = _WALUTA_KWOTY.sub("", znormalizowana).strip()
+    znormalizowana = znormalizowana.replace(" ", "")
     if not re.fullmatch(r"\d{1,12}(?:[,.]\d{1,2})?", znormalizowana):
         raise ValueError("Kwota musi mieć postać np. 123,45 (maksymalnie 2 miejsca po przecinku)")
     return int(Decimal(znormalizowana.replace(",", ".")) * 100)
