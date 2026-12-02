@@ -32,7 +32,7 @@ class TestZamykanieAplikacji(unittest.TestCase):
             okna = []
             strony_po_zamknieciu = []
 
-            def odczytaj(_sciezka, _obszar, *, przerwij):
+            def odczytaj(_sciezka, _obszar, *, przerwij, **_ustawienia_ocr):
                 gotowe.set()
                 if zamknieto.wait(4) and przerwij.is_set():
                     # Symuluje końcowe zwalnianie aktywnej rasteryzacji.

@@ -29,6 +29,9 @@ class ZakladkaOdczytu(QWidget):
         """Podgląd surowego tekstu, zanim trafi do Ollamy."""
         super().__init__()
         self._zadanie_odczytu: ZadanieOdczytu | None = None
+        self._silnik_ocr = "auto"
+        self._model_ocr = "gemma3:4b"
+        self._limit_czasu = None
         uklad = QVBoxLayout(self)
         uklad.setContentsMargins(10, 12, 10, 12)
         uklad.setSpacing(10)
@@ -67,6 +70,19 @@ class ZakladkaOdczytu(QWidget):
         self.btn_analizuj_z_odczytu.clicked.connect(self.analiza_zadana)
         uklad.addWidget(self.btn_analizuj_z_odczytu)
         self.komunikat("read.start")
+
+    def wczytaj_ustawienia(self, prefs: dict) -> None:
+        """Silnik OCR i model; pusty model OCR = model główny analizy."""
+        from ustawienia import limit_czasu_ai
+
+        self._silnik_ocr = prefs.get("ocr_engine") or "auto"
+        self._model_ocr = (prefs.get("ocr_model") or prefs.get("ollama_model")
+                           or "gemma3:4b")
+        self._limit_czasu = limit_czasu_ai(prefs)
+
+    @property
+    def silnik_ocr(self) -> str:
+        return self._silnik_ocr
 
     @property
     def tekst(self) -> str:
@@ -118,10 +134,15 @@ class ZakladkaOdczytu(QWidget):
         QApplication.clipboard().setText(self.tekst)
 
     def uruchom(self, sciezka: Path, obszar: Zaznaczenie | None) -> None:
-        zadanie = ZadanieOdczytu(sciezka, obszar)
+        zadanie = ZadanieOdczytu(
+            sciezka, obszar, silnik_ocr=self._silnik_ocr,
+            model_ocr=self._model_ocr, limit_czasu=self._limit_czasu,
+        )
         self._zadanie_odczytu = zadanie
         self.pole_odczytu.clear()
-        self.komunikat("read.running")
+        self.komunikat(
+            "read.running_model" if self._silnik_ocr == "model" else "read.running"
+        )
         self.stan_pracy_zmieniony.emit()
         zadanie.sygnaly.gotowe.connect(self._odczyt_gotowy)
         zadanie.sygnaly.blad.connect(self._odczyt_blad)
@@ -159,9 +180,9 @@ class ZakladkaOdczytu(QWidget):
 
     def _anuluj_odczyt(self) -> None:
         if self._zadanie_odczytu is not None:
-            self._zadanie_odczytu.przerwij.set()
+            self._zadanie_odczytu.anuluj()
             self.komunikat("msg.read_cancelling")
 
     def zamknij(self) -> None:
         if self._zadanie_odczytu is not None:
-            self._zadanie_odczytu.przerwij.set()
+            self._zadanie_odczytu.anuluj()

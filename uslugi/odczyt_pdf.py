@@ -9,6 +9,7 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable, Literal
 
 import pdfplumber
 
@@ -22,6 +23,41 @@ class BladOdczytu(RuntimeError):
 
 class OdczytAnulowany(BladOdczytu):
     """Użytkownik przerwał przetwarzanie."""
+
+
+SilnikOCR = Literal["auto", "tesseract", "model"]
+SILNIKI_OCR = ("auto", "tesseract", "model")
+# (pdf, strona 0-based, zaznaczenie, przerwij) → tekst przepisany przez model
+OcrModelemFn = Callable[..., str]
+
+INSTRUKCJA_TESSERACT = (
+    "Linux: sudo apt install tesseract-ocr tesseract-ocr-pol tesseract-ocr-eng; "
+    "Windows: zainstaluj Tesseract z danymi „pol” i dodaj go do PATH. "
+    "Możesz też wybrać OCR lokalnym modelem w Ustawieniach."
+)
+
+
+def problem_tesseracta(jezyk: str = "pol+eng") -> str | None:
+    """Opis brakującego elementu Tesseracta albo None, gdy wszystko działa."""
+    try:
+        import pytesseract
+    except ImportError:
+        return "Brak pakietu Python pytesseract (requirements.txt)."
+    try:
+        pytesseract.get_tesseract_version()
+    except pytesseract.TesseractNotFoundError:
+        return "Nie znaleziono programu Tesseract OCR. " + INSTRUKCJA_TESSERACT
+    except Exception as blad:  # noqa: BLE001 - diagnostyka środowiska
+        return f"Tesseract OCR nie uruchamia się ({blad}). " + INSTRUKCJA_TESSERACT
+    try:
+        dostepne = set(pytesseract.get_languages(config=""))
+    except Exception:  # noqa: BLE001 - starsze wersje bez --list-langs
+        return None
+    brakujace = [j for j in jezyk.split("+") if j and j not in dostepne]
+    if brakujace:
+        return ("Brak danych językowych Tesseract OCR: " + ", ".join(brakujace)
+                + ". " + INSTRUKCJA_TESSERACT)
+    return None
 
 
 @dataclass(frozen=True)
@@ -92,11 +128,33 @@ def _uruchom_ocr(
     except (OdczytAnulowany, BladOdczytu):
         raise
     except Exception as blad:
+        if type(blad).__name__ == "TesseractNotFoundError":
+            raise BladOdczytu(
+                "Nie znaleziono programu Tesseract OCR. " + INSTRUKCJA_TESSERACT
+            ) from blad
         raise BladOdczytu(
             "OCR nie powiódł się. Sprawdź PDFium, Tesseract i dane językowe "
             f"(pol+eng). Dla opcjonalnego Popplera wymagane są "
             f"requirements-compare.txt i pdftoppm. Szczegóły: {blad}"
         ) from blad
+
+
+def _ocr_modelem(
+    ocr_modelem: OcrModelemFn | None, sciezka: Path, numer_strony: int,
+    region: Zaznaczenie | None, przerwij: threading.Event | None,
+) -> str:
+    if ocr_modelem is None:
+        raise BladOdczytu("Wybierz lokalny model Ollama do OCR w Ustawieniach")
+    from ai_core.errors import TaskCancelled
+
+    try:
+        return (ocr_modelem(sciezka, numer_strony, region, przerwij) or "").strip()
+    except TaskCancelled as blad:
+        raise OdczytAnulowany("Odczyt anulowano") from blad
+    except BladOdczytu:
+        raise
+    except Exception as blad:  # noqa: BLE001 - komunikat bez treści dokumentu
+        raise BladOdczytu(str(blad)) from blad
 
 
 def odczytaj_pdf(
@@ -109,12 +167,18 @@ def odczytaj_pdf(
     przerwij: threading.Event | None = None,
     maks_stron: int = 50,
     silnik_rasteryzacji: SilnikRasteryzacji = "pdfium",
+    silnik_ocr: SilnikOCR = "tesseract",
+    ocr_modelem: OcrModelemFn | None = None,
 ) -> WynikOdczytu:
     """Pozyskaj tekst z warstwy PDF, a dla stron bez tekstu uruchom OCR.
 
     OCR jest fallbackiem *technicznym* dla brakującej warstwy tekstowej,
     NIE fallbackiem rozpoznawania informacji, za które odpowiada LLM.
     Zaznaczenie dotyczy jednej strony i jest niezależne od zoomu GUI.
+
+    ``silnik_ocr``: ``tesseract`` (domyślnie), ``model`` — przepisanie
+    strony lokalnym modelem vision (metoda ``ocr_ai``), ``auto`` — Tesseract,
+    a gdy go brak albo nic nie odczytał, model lokalny.
     """
     plik = Path(sciezka).expanduser()
     if not plik.is_file() or plik.suffix.lower() != ".pdf":
@@ -125,7 +189,44 @@ def odczytaj_pdf(
         raise ValueError("Limit stron musi być dodatni")
     if silnik_rasteryzacji not in ("pdfium", "poppler"):
         raise ValueError("Nieznany silnik rasteryzacji")
+    if silnik_ocr not in SILNIKI_OCR:
+        raise ValueError("Nieznany silnik OCR")
+    if silnik_ocr == "model" and ocr_modelem is None:
+        raise BladOdczytu("Wybierz lokalny model Ollama do OCR w Ustawieniach")
+    if silnik_ocr == "auto" and ocr_modelem is None:
+        silnik_ocr = "tesseract"
     _sprawdz_anulowanie(przerwij)
+    tesseract_problem: list[str | None] = []  # sprawdzany raz, leniwie
+
+    def ocr_strony(numer: int, prog: int) -> tuple[str, str]:
+        if silnik_ocr == "model":
+            return _ocr_modelem(ocr_modelem, plik, numer, obszar, przerwij), "ocr_ai"
+        if silnik_ocr == "tesseract":
+            return _uruchom_ocr(
+                plik, numer, obszar, dpi, jezyk, silnik_rasteryzacji
+            ), "ocr"
+        # auto: najpierw niezależny Tesseract, potem model lokalny.
+        if not tesseract_problem:
+            tesseract_problem.append(problem_tesseracta(jezyk))
+        tekst_t = ""
+        if tesseract_problem[0] is None:
+            try:
+                tekst_t = _uruchom_ocr(plik, numer, obszar, dpi, jezyk, silnik_rasteryzacji)
+            except OdczytAnulowany:
+                raise
+            except BladOdczytu:
+                tekst_t = ""
+            if len(tekst_t) >= prog:
+                return tekst_t, "ocr"
+        _sprawdz_anulowanie(przerwij)
+        try:
+            return _ocr_modelem(ocr_modelem, plik, numer, obszar, przerwij), "ocr_ai"
+        except OdczytAnulowany:
+            raise
+        except BladOdczytu:
+            if tekst_t:
+                return tekst_t, "ocr"
+            raise
     wynik: list[TekstStrony] = []
     try:
         with pdfplumber.open(plik) as pdf:
@@ -156,12 +257,10 @@ def odczytaj_pdf(
                 metoda = "tekst" if len(tekst) >= prog else "brak"
                 if metoda == "brak" and z_ocr:
                     _sprawdz_anulowanie(przerwij)
-                    tekst_ocr = _uruchom_ocr(
-                        plik, numer, obszar, dpi, jezyk, silnik_rasteryzacji
-                    )
+                    tekst_ocr, metoda_ocr = ocr_strony(numer, prog)
                     _sprawdz_anulowanie(przerwij)
                     if tekst_ocr:
-                        tekst, metoda = tekst_ocr, "ocr"
+                        tekst, metoda = tekst_ocr, metoda_ocr
                 elif metoda == "brak" and tekst:
                     metoda = "tekst"  # zachowaj krótki odczyt przy wyłączonym OCR
                 wynik.append(TekstStrony(numer, tekst, metoda))

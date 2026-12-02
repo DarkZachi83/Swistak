@@ -1,5 +1,16 @@
 # Świstak — PROJECT_STATUS
 
+## OCR lokalnym modelem i tryb hybrydowy analizy (02.12.2026)
+
+**Gałąź `feat/ocr-model-lokalny`, do odbioru przez PR.** Tekst odczytu trafia
+do modelu razem z obrazami stron. Model tekstowy dostaje automatycznie sam
+tekst, gdy Ollama odrzuci obrazy. Nowy OCR lokalnym modelem vision działa
+w trybie automatycznym (po Tesseracie) albo jako jedyny silnik. Porównanie
+dowodów toleruje różnice OCR, ale nie różne cyfry. Koszt obrazu w kontekście
+zależy od modelu, a limit czasu AI jest ustawiany. Brak migracji SQLite.
+Testy: `testy/test_ocr_model_lokalny.py`, 409 testów OK lokalnie (Python 3.13).
+Pozostaje test z prawdziwą Ollamą. [Opis](docs/OCR_MODEL_LOKALNY.md).
+
 ## GUI — Dopracowanie i stabilizacja (16.11.2026)
 
 GUI-1 i GUI-2 przeszły lokalny odbiór. Po wstępnej weryfikacji GUI-3

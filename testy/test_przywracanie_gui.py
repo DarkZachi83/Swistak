@@ -43,6 +43,8 @@ class TestPrzywracaniePrzezGUI(unittest.TestCase):
                         "model_verifier": "demo-weryfikacja:2",
                         "model_financial_analyst": "",
                         "model_cycle_analyst": "demo-cykl:4",
+                        "ocr_engine": "model", "ocr_model": "demo-ocr:1",
+                        "ai_timeout_s": "600",
                     }
                     ustawienia.save(backup_prefs)
                     pdf = base / "wylacznie-syntetyczna.pdf"

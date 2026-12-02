@@ -13,6 +13,16 @@ class ModelUnavailable(AICoreError):
     code = "provider_unavailable"
 
 
+class VisionRejected(ModelUnavailable):
+    """Ollama odrzuciła żądanie z obrazami (np. model tekstowy lub brak RAM/VRAM).
+
+    Osobna klasa pozwala przejść na analizę samego tekstu OCR bez zgadywania
+    na podstawie treści odpowiedzi serwera (ta może zawierać dane faktury).
+    """
+
+    code = "vision_rejected"
+
+
 class InvalidResponse(AICoreError):
     code = "invalid_response"
 
