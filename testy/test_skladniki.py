@@ -32,6 +32,9 @@ Energia czynna G11 01.01.2026 28.02.2026 100 R 400 R 300 kWh 0,50000 23 150,00
 Opłata stała T-1 01.01.2026 28.02.2026 2,0000 mc 20,00000 23 40,00
 Sprzedaż ogółem 200,00 46,00 246,00
 Do zapłaty: 246,00 zł"""
+# Bez podsumowania „Sprzedaż ogółem”: odczytu tabeli nie da się potwierdzić
+# sumą, więc składniki odczytuje model.
+TEKST_BEZ_SUMY = TEKST.replace("Sprzedaż ogółem 200,00 46,00 246,00\n", "")
 
 
 def wiersz(nazwa, netto, dowod, **inne):
@@ -168,13 +171,26 @@ class TestEkstrakcjaSkladnikow(unittest.TestCase):
         with patch("uslugi.analiza_ai_core.przygotuj_obrazy_faktury", return_value=["ZmFrZQ=="]), \
                 patch.object(provider, "_request",
                              side_effect=[caps, pola_modelu(), caps, skladniki]) as request:
-            wynik = analizuj_przez_ai_core(TEKST, ["Energia"], provider=provider,
+            wynik = analizuj_przez_ai_core(TEKST_BEZ_SUMY, ["Energia"], provider=provider,
                                            sciezka_pdf=Path("/syntetyczny.pdf"), skladniki=True)
         drugie = request.call_args_list[3].args[1]
         self.assertNotIn("images", drugie["messages"][-1])
         self.assertIn("składników", drugie["messages"][0]["content"])
+        # Wiersze z dowodem w tekście; „Razem” bez dowodu w tym tekście — pominięte.
         self.assertTrue(wynik.skladniki.wszystkie_poprawne)
+        self.assertIsNone(wynik.skladniki.razem_netto)
+
+    def test_tabela_pdf_z_suma_nie_wymaga_modelu(self):
+        provider = OllamaProvider(timeout=5)
+        import json
+        with patch.object(provider, "generate_structured",
+                          return_value=json.loads(pola_modelu()["message"]["content"])) as gen:
+            wynik = analizuj_przez_ai_core(TEKST, ["Energia"], provider=provider, skladniki=True)
+        self.assertEqual(gen.call_count, 1)  # tylko pola główne
         self.assertTrue(wynik.skladniki.kontrola.zgodna)
+        self.assertEqual([s.nazwa for s in wynik.skladniki.skladniki],
+                         ["Opłata abonamentowa", "Energia czynna", "Opłata stała"])
+        self.assertEqual(wynik.skladniki.wiersze[0].komunikat, "Odczytane z tabeli PDF — sprawdź")
 
     def test_blad_skladnikow_nie_psuje_analizy(self):
         provider = OllamaProvider(timeout=5)
@@ -186,7 +202,8 @@ class TestEkstrakcjaSkladnikow(unittest.TestCase):
             return json.loads(pola_modelu()["message"]["content"])
 
         with patch.object(provider, "generate_structured", side_effect=generuj):
-            wynik = analizuj_przez_ai_core(TEKST, ["Energia"], provider=provider, skladniki=True)
+            wynik = analizuj_przez_ai_core(TEKST_BEZ_SUMY, ["Energia"], provider=provider,
+                                           skladniki=True)
         self.assertTrue(wynik.oceny["kwota_do_zaplaty"].poprawne)
         self.assertIn("JSON", wynik.skladniki.blad)
         self.assertEqual(wynik.skladniki.wiersze, ())
@@ -199,6 +216,62 @@ class TestEkstrakcjaSkladnikow(unittest.TestCase):
             wynik = analizuj_przez_ai_core(TEKST, ["Energia"], provider=provider)
         self.assertEqual(gen.call_count, 1)
         self.assertIsNone(wynik.skladniki)
+
+
+TABELA_GAZ = """=== STRONA 2 (metoda: tekst) ===
+Grupa Data Wskazanie/typ odczytu Wsp. Cena VAT Wartość
+taryfowa od do od do konw. netto [zł] [%] netto [zł]
+Opłata abonamentowa T-1.1 01.01.2026 28.02.2026 2,0000 mc 5,00000 23 10,00
+Paliwo gazowe G9 T-1.1 31.12.2025 28.02.2026 1000 R 1100 R 100 m³ 11,000 1100 kWh 0,20000 23 220,00
+Dystrybucyjna stała T-1.1_XX 01.01.2026 28.02.2026 2,0000 mc 50,00000 23 100,00
+A. Razem sprzedaż w okresie rozliczeniowym od 31.12.2025 do 28.02.2026 330,00
+Sprzedaż VAT 23% 330,00 75,90 405,90
+Sprzedaż ogółem 330,00 75,90 405,90
+Do zapłaty: 405,90 zł"""
+
+
+class TestTabelaZWarstwyPDF(unittest.TestCase):
+    def test_wiersze_kolumny_i_suma(self):
+        from uslugi.tabela_rozliczenia import odczytaj_tabele_rozliczenia
+
+        wynik = odczytaj_tabele_rozliczenia(TABELA_GAZ, kwota_do_zaplaty=40590)
+        nazwy = [s.nazwa for s in wynik.skladniki]
+        self.assertEqual(nazwy, ["Opłata abonamentowa", "Paliwo gazowe", "Dystrybucyjna stała"])
+        paliwo = wynik.skladniki[1]
+        self.assertEqual((paliwo.ilosc, paliwo.jednostka, paliwo.cena_netto, paliwo.stawka_vat),
+                         ("1100", "kWh", "0,20000", "23"))
+        self.assertEqual((paliwo.okres_od, paliwo.okres_do), ("2025-12-31", "2026-02-28"))
+        self.assertIn("odczyt 1000 R → 1100 R", paliwo.szczegoly)
+        self.assertNotIn(" T", paliwo.szczegoly)  # kod taryfy to nie jednostka
+        self.assertEqual((wynik.razem_netto, wynik.razem_vat, wynik.razem_brutto),
+                         (33000, 7590, 40590))
+        self.assertTrue(wynik.kontrola.zgodna)
+
+    def test_bez_zgodnej_sumy_nie_ufa_regule(self):
+        from uslugi.tabela_rozliczenia import odczytaj_tabele_rozliczenia
+
+        self.assertIsNone(odczytaj_tabele_rozliczenia(TABELA_GAZ.replace("100,00", "101,00")))
+        self.assertIsNone(odczytaj_tabele_rozliczenia(
+            TABELA_GAZ.replace("A. Razem", "Suma częściowa").replace("Sprzedaż ogółem", "X")))
+
+    def test_ocr_nie_jest_zrodlem_reguly(self):
+        from uslugi.tabela_rozliczenia import odczytaj_tabele_rozliczenia
+
+        self.assertIsNone(odczytaj_tabele_rozliczenia(TABELA_GAZ.replace("metoda: tekst",
+                                                                         "metoda: ocr")))
+
+    def test_dowod_z_kilku_linii(self):
+        from uslugi.analiza_llm import POLA as P, ocena_json
+
+        tekst = ("Bank wystawcy: Testowy Bank S.A.\n20.03.2026\n" + "opis " * 200
+                 + "\nNumer konta: 61 1090 1014 0000 0712 1981 2874")
+        dane = {x: {"wartosc": None, "dowod": None} for x in P}
+        dane["numer_konta_bankowego"] = {
+            "wartosc": "61109010140000071219812874",
+            "dowod": "Bank wystawcy: Testowy Bank S.A.\nNumer konta: 61 1090 1014 0000 0712 1981 2874"}
+        ocena = ocena_json(dane, tekst, ["Gaz"], obraz=True)["numer_konta_bankowego"]
+        self.assertTrue(ocena.poprawne)
+        self.assertIn("w częściach", ocena.komunikat)
 
 
 class TestKartaSkladnikow(unittest.TestCase):
@@ -294,3 +367,56 @@ class TestKartaSkladnikow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOknoWyniku(TestKartaSkladnikow):
+    """Okno „Wynik analizy”: Faktura i Składniki w dużym, osobnym oknie."""
+
+    def _po_analizie(self):
+        self._wynik()
+        with patch("gui.dialog_przypisz_kategorie.DialogPrzypiszKategorie.open"):
+            self.app.processEvents()
+
+    def test_okno_otwiera_sie_po_analizie_i_przenosi_karty(self):
+        self._po_analizie()
+        a = self.analiza
+        self.assertTrue(a.okno_wyniku_otwarte)
+        zakladki = a.okno_wyniku.zakladki
+        self.assertEqual([zakladki.tabText(i) for i in range(zakladki.count())],
+                         ["FAKTURA", "SKŁADNIKI (3)"])
+        self.assertIs(zakladki.widget(0), a.karta_ai_dane)
+        self.assertIs(a.zakladki_ai.widget(0), a.karta_ai_wynik_w_oknie)
+        self.assertIn("osobnym oknie", a.info_okna_wyniku.text())
+        self.assertIn("Składniki: 3 ✓", a.info_okna_wyniku.text())
+        # Okno kategorii pojawia się nad oknem wyniku.
+        self.assertIs(a._okno_kategorii.parentWidget(), a.okno_wyniku)
+
+    def test_zamkniecie_przywraca_karty_a_przycisk_otwiera_ponownie(self):
+        self._po_analizie()
+        a = self.analiza
+        a._okno_kategorii.reject()
+        a.okno_wyniku.close()
+        self.assertFalse(a.okno_wyniku_otwarte)
+        self.assertIs(a.zakladki_ai.widget(0), a.karta_ai_dane)
+        self.assertIs(a.zakladki_ai.widget(1), a.karta_ai_skladniki)
+        self.assertEqual(a.zakladki_ai.indexOf(a.karta_ai_wynik_w_oknie), -1)
+        self.assertTrue(a.btn_otworz_okno.isEnabled())
+        a.btn_otworz_okno.click()
+        self.assertTrue(a.okno_wyniku_otwarte)
+        self.assertEqual(a.tabela_skladnikow.rowCount(), 3)  # dane zachowane
+
+    def test_przeniesienie_danych_zamyka_okno(self):
+        self._po_analizie()
+        a = self.analiza
+        a._okno_kategorii.reject()
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            a.btn_przenies.click()
+        self.assertFalse(a.okno_wyniku_otwarte)
+        self.assertEqual(self.kreator.karty.currentIndex(), self.kreator.ETAP_EDYCJA)
+
+    def test_nowa_analiza_zamyka_okno(self):
+        self._po_analizie()
+        self.analiza._okno_kategorii.reject()
+        self.analiza.wyczysc_wynik()
+        self.assertFalse(self.analiza.okno_wyniku_otwarte)
+        self.assertIs(self.analiza.zakladki_ai.widget(0), self.analiza.karta_ai_dane)

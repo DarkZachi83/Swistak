@@ -765,5 +765,14 @@
   "components.not_transferred": "Components marked ⚠ were not transferred. Fix or remove them in COMPONENTS and transfer again.",
   "form.components": "Components",
   "form.components_sum": "Net total: {sum} PLN",
-  "ai.progress.skladniki": "Reading invoice components (billing table)…"
+  "ai.progress.skladniki": "Reading invoice components (billing table)…",
+  "components.table": "From PDF table, total matches — review",
+  "result_window.title": "Świstak — invoice analysis result",
+  "result_window.tab_invoice": "INVOICE",
+  "result_window.open": "Open invoice in a window",
+  "result_window.open_tip": "Shows the analysis result (Invoice and Components) in a large separate window. The PDF preview stays in the main window.",
+  "result_window.show": "Show result window",
+  "result_window.placeholder": "The analysis result is open in the separate “invoice analysis result” window. Closing it brings the result back here.",
+  "result_window.summary": "Model {model}: {count}/{total} fields passed the checks.",
+  "result_window.summary_components": "Components: {count} {mark}."
 }

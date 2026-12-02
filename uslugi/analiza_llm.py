@@ -150,6 +150,14 @@ def znajdz_dowod(dowod: str, tekst: str) -> Potwierdzenie | None:
         okno = _dowod_rozdzielony(tolerancyjny, tresc)
         if okno is not None:
             return Potwierdzenie("rozdzielony", metoda, okno)
+    # Cytat z kilku linii, które w tekście stoją w różnych miejscach
+    # (np. „Bank wystawcy…” i „Numer konta…”): każda linia osobno.
+    linie = [x for x in (" ".join(l.split()) for l in dowod.splitlines()) if len(x) >= 4]
+    if len(linie) >= 2:
+        czesci = [znajdz_dowod(linia, tekst) for linia in linie]
+        if all(c is not None and c.poziom in ("dokladny", "tolerancyjny") for c in czesci):
+            return Potwierdzenie("wieloliniowy", czesci[0].metoda,
+                                 " ".join(c.fragment for c in czesci))
     return None
 
 
@@ -468,7 +476,7 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
             # Przy dopasowaniu przybliżonym wartość musi wystąpić także
             # w znalezionym fragmencie odczytu — nie tylko w cytacie modelu.
             if (potwierdzenie is not None
-                    and potwierdzenie.poziom in ("przyblizony", "rozdzielony")
+                    and potwierdzenie.poziom in ("przyblizony", "rozdzielony", "wieloliniowy")
                     and nazwa != "kategoria_sugerowana"
                     and not _wartosc_jest_w_dowodzie(nazwa, wartosc, potwierdzenie.fragment)):
                 raise ValueError("Wartość niezgodna z fragmentem źródłowym")
@@ -482,7 +490,8 @@ def ocena_json(wynik: dict, tekst: str, kategorie: list[str],
                 komunikat = "Potwierdzone tylko przez OCR modelu AI — sprawdź w PDF"
             elif potwierdzenie is not None and potwierdzenie.poziom == "przyblizony":
                 komunikat = "Dowód zgodny z OCR w przybliżeniu — sprawdź w PDF"
-            elif potwierdzenie is not None and potwierdzenie.poziom == "rozdzielony":
+            elif potwierdzenie is not None and potwierdzenie.poziom in ("rozdzielony",
+                                                                         "wieloliniowy"):
                 komunikat = "Dowód znaleziony w tekście w częściach — sprawdź w PDF"
             else:
                 komunikat = "Format poprawny — zweryfikuj z PDF"

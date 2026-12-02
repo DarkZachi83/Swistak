@@ -765,5 +765,14 @@
   "components.not_transferred": "Składniki oznaczone ⚠ nie zostały przeniesione. Popraw je lub usuń w karcie SKŁADNIKI i przenieś ponownie.",
   "form.components": "Składniki",
   "form.components_sum": "Suma netto: {sum} zł",
-  "ai.progress.skladniki": "Odczyt składników faktury (tabela rozliczenia)…"
+  "ai.progress.skladniki": "Odczyt składników faktury (tabela rozliczenia)…",
+  "components.table": "Z tabeli PDF, suma zgodna — sprawdź",
+  "result_window.title": "Świstak — wynik analizy faktury",
+  "result_window.tab_invoice": "FAKTURA",
+  "result_window.open": "Otwórz fakturę w oknie",
+  "result_window.open_tip": "Pokazuje wynik analizy (Faktura i Składniki) w dużym, osobnym oknie. Podgląd PDF zostaje w głównym oknie.",
+  "result_window.show": "Pokaż okno wyniku",
+  "result_window.placeholder": "Wynik analizy jest otwarty w osobnym oknie „Wynik analizy faktury”. Zamknięcie okna przywróci go tutaj.",
+  "result_window.summary": "Model {model}: {count}/{total} pól przeszło kontrolę.",
+  "result_window.summary_components": "Składniki: {count} {mark}."
 }

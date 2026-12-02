@@ -31,6 +31,30 @@ i zapisuje razem z fakturą.
 6. Błąd modelu przy składnikach **nie psuje analizy** — pola w karcie DANE
    są gotowe, a karta SKŁADNIKI pokazuje przyczynę.
 
+## Odczyt tabeli z warstwy PDF (decyzja użytkownika, 02.12.2026)
+
+Odbiór pokazał, że gemma3:4b myli kolumny szerokiej tabeli (odczyty licznika
+jako ilość i cena, wiersz „Razem” jako składnik). Dlatego **najpierw**
+`uslugi/tabela_rozliczenia.py` czyta wiersze wprost z *dokładnej* warstwy
+tekstowej PDF: wiersz kończy się „cena netto · stawka VAT · wartość netto”.
+Wynik jest przyjmowany **tylko wtedy, gdy suma netto wierszy równa się co do
+grosza „Razem” / „Sprzedaż ogółem” z tej samej faktury**. W innym przypadku
+(skan, OCR, nietypowy układ, brak podsumowania) składniki odczytuje model,
+z oceną każdego wiersza. To świadomy wyjątek od zasady „rozpoznaje model”,
+ograniczony do tabel z twardą kontrolą sumy.
+
+Odczyty licznika i dodatkowe ilości (np. „odczyt 1000 R → 1100 R; 100 m³”)
+trafiają do szczegółów składnika (dymek w tabeli) — przydadzą się w statystykach.
+
+## Okno „Wynik analizy”
+
+Po analizie automatycznie otwiera się duże, **niemodalne** okno z zakładkami
+**FAKTURA** (tabela pól z przyciskami) i **SKŁADNIKI**. Podgląd PDF zostaje
+w głównym oknie. Karty są przenoszone z panelu (nie kopiowane). Zamknięcie
+okna przywraca je do panelu, a przycisk **„Otwórz fakturę w oknie”** otwiera
+je ponownie. Po „Przenieś zweryfikowane pola do formularza” okno zamyka się
+samo. Rozmiar okna jest pamiętany do końca sesji.
+
 ## Baza
 
 Migracja `006_skladniki_rachunku.sql` (z automatyczną kopią bazy przed

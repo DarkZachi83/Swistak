@@ -186,13 +186,20 @@ def analizuj_przez_ai_core(
                 podlacz_provider(active_provider, task_id)
             if przerwij is not None and przerwij.is_set():
                 raise TaskCancelled("Anulowano analizę")
+            from uslugi.tabela_rozliczenia import odczytaj_tabele_rozliczenia
+
+            # Najpierw dokładna warstwa PDF z twardą kontrolą sumy; model tylko,
+            # gdy tabeli nie da się tak potwierdzić (np. skan, nietypowy układ).
+            wynik_skladnikow = odczytaj_tabele_rozliczenia(tekst, kwota_do_zaplaty=kwota_grosze)
             try:
-                odpowiedz = active_provider.generate_structured(
-                    task_id=task_id, model_id=binding.model_id,
-                    messages=zapytanie["messages"], schema=zapytanie["format"],
-                    timeout=timeout,
-                )
-                wynik_skladnikow = ocen_skladniki(odpowiedz, tekst, kwota_do_zaplaty=kwota_grosze)
+                if wynik_skladnikow is None:
+                    odpowiedz = active_provider.generate_structured(
+                        task_id=task_id, model_id=binding.model_id,
+                        messages=zapytanie["messages"], schema=zapytanie["format"],
+                        timeout=timeout,
+                    )
+                    wynik_skladnikow = ocen_skladniki(odpowiedz, tekst,
+                                                      kwota_do_zaplaty=kwota_grosze)
             except TaskCancelled:
                 raise
             except AICoreError as blad:

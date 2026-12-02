@@ -33,6 +33,9 @@ przy każdej zmianie zachowania programu widocznej dla użytkownika.
 - Karta **SKŁADNIKI**: składniki faktury z tabeli rozliczenia (paliwo,
   abonament, opłaty dystrybucyjne) z kontrolą sumy; przenoszone i zapisywane
   razem z fakturą, gdy wszystkie wiersze są poprawne.
+- **Okno „Wynik analizy”** otwiera się samo po analizie: zakładki FAKTURA
+  i SKŁADNIKI w dużym oknie, podgląd PDF zostaje obok. Po zamknięciu —
+  przycisk „Otwórz fakturę w oknie”.
 - Karta **AGENT**: wybór modelu, wzorce, wskazówki.
 - Karta **TEKST**: odczytany tekst dokumentu, kopiowanie, ponowny odczyt.
 

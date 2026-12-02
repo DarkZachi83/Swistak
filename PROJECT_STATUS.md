@@ -7,6 +7,9 @@ ekstrakcja tabeli rozliczenia z tekstu dokumentu, kontrola sum
 (netto = Razem, netto+VAT = brutto, brutto vs do zapłaty), karta SKŁADNIKI
 w Analizie AI, zapis z fakturą, podsumowanie. Daty DD.MM.RRRR na ekranie.
 Dalej: (b) raty planów płatności, (c) statystyki składników.
+Po odbiorze: tabela składników najpierw z dokładnej warstwy PDF (akceptacja
+tylko przy sumie zgodnej z „Razem”), model jako zapas; dowód wieloliniowy;
+okno „Wynik analizy” (FAKTURA, SKŁADNIKI) otwierane po analizie.
 [Opis](docs/SKLADNIKI_FAKTURY.md).
 
 ## OCR lokalnym modelem i tryb hybrydowy analizy (02.12.2026)

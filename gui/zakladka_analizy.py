@@ -219,6 +219,10 @@ class ZakladkaAnalizy(QWidget):
         self.btn_przenies.setObjectName("przeniesSugestieAI")
         self.btn_przenies.clicked.connect(self._przenies_sugestie)
         dane_uklad.addWidget(self.btn_przenies)
+        self.btn_otworz_okno = QPushButton()
+        self.btn_otworz_okno.setObjectName("otworzOknoWyniku")
+        self.btn_otworz_okno.clicked.connect(self.otworz_okno_wyniku)
+        dane_uklad.addWidget(self.btn_otworz_okno)
 
         # AGENT: wszystkie ustawienia modelu, wzorce i wskazówki razem.
         self.karta_ai_agent = QWidget()
@@ -267,6 +271,9 @@ class ZakladkaAnalizy(QWidget):
         agent_uklad.addWidget(self.btn_panel_agenta)
 
         self.karta_ai_skladniki = self._zbuduj_skladniki()
+        self.okno_wyniku = None
+        self._geometria_okna = None
+        self.karta_ai_wynik_w_oknie = self._zbuduj_zastepcza()
         self.zakladki_ai.addTab(self.karta_ai_dane, "")
         self.zakladki_ai.addTab(self.karta_ai_skladniki, "")
         self.zakladki_ai.addTab(self.karta_ai_agent, "")
@@ -309,6 +316,7 @@ class ZakladkaAnalizy(QWidget):
         self.zakladki_ai.addTab(widget, t("ai.tab_text"))
 
     def zamknij(self) -> None:
+        self.zamknij_okno_wyniku()
         if self._zadanie_ai is not None:
             self._zadanie_ai.anuluj()
 
@@ -324,6 +332,13 @@ class ZakladkaAnalizy(QWidget):
             self.zakladki_ai.setTabText(
                 self.zakladki_ai.indexOf(self.karta_ai_tekst), t("ai.tab_text"))
         self._przetlumacz_skladniki()
+        self.btn_otworz_okno.setText(t("result_window.open"))
+        self.btn_otworz_okno.setToolTip(t("result_window.open_tip"))
+        self.btn_pokaz_okno.setText(t("result_window.show"))
+        self._odswiez_zastepcza()
+        if self.okno_wyniku is not None:
+            self.okno_wyniku.przetlumacz()
+            self.okno_wyniku.zakladki.setTabText(0, t("result_window.tab_invoice"))
         self.btn_analizuj_zaznaczenie.setText(t("button.analyze_selection"))
         self.btn_analizuj_zaznaczenie.setToolTip(t("button.analyze_selection_tip"))
         self.btn_qr.setText(t("qr.read"))
@@ -439,6 +454,7 @@ class ZakladkaAnalizy(QWidget):
         self._message(klucz)
 
     def wyczysc_wynik(self) -> None:
+        self.zamknij_okno_wyniku()
         self._pokaz_skladniki(None)
         self._koniec_postepu_ai(False)
         self._analiza = None
@@ -546,6 +562,7 @@ class ZakladkaAnalizy(QWidget):
         )
         self.btn_potwierdz_recznie.setEnabled(not zajete and analiza_dokumentu)
         self.btn_dodaj_kategorie_ai.setEnabled(not zajete and analiza_dokumentu)
+        self.btn_otworz_okno.setEnabled(analiza_dokumentu)
         self.btn_analizuj_zaznaczenie.setEnabled(mozna and self._obszar)
         self.btn_qr.setEnabled(mozna)
 
@@ -670,10 +687,16 @@ class ZakladkaAnalizy(QWidget):
         self._pokaz_skladniki(wynik.skladniki)
         self.zakladki_ai.setCurrentIndex(0)
         self.stan_pracy_zmieniony.emit()
+        # Po pokazaniu wyników: osobne okno, a nad nim — gdy trzeba — kategoria.
+        # Kontekst `self`: zamknięcie okna anuluje oczekujące wywołanie.
+        QTimer.singleShot(0, self, lambda d=dokument_id: self._po_analizie(d))
+
+    def _po_analizie(self, dokument_id: int) -> None:
+        if dokument_id != self._dokument_id or self._analiza is None:
+            return
+        self.otworz_okno_wyniku()
         if not self._analiza.oceny["kategoria_sugerowana"].poprawne:
-            # Nowa faktura bez kategorii z wzorca: wyraźne okno po pokazaniu wyników.
-            # Kontekst `self`: zamknięcie okna anuluje oczekujące wywołanie.
-            QTimer.singleShot(0, self, lambda d=dokument_id: self.zapytaj_o_kategorie(d))
+            self.zapytaj_o_kategorie(dokument_id)
 
     def zapytaj_o_kategorie(self, dokument_id: int | None = None) -> None:
         """„Wykryto nową fakturę bez kategorii — przypisz kategorię”."""
@@ -686,8 +709,10 @@ class ZakladkaAnalizy(QWidget):
 
         oceny = self._analiza.oceny
         dostawca = oceny["dostawca"].wartosc if oceny["dostawca"].poprawne else None
+        rodzic = (self.okno_wyniku if self.okno_wyniku is not None
+                  and self.okno_wyniku.isVisible() else self.window())
         okno = DialogPrzypiszKategorie(
-            self.window(), self._nazwy_kategorii(),
+            rodzic, self._nazwy_kategorii(),
             propozycja=oceny["kategoria_sugerowana"].wartosc, dostawca=dostawca,
         )
         self._okno_kategorii = okno
@@ -701,6 +726,95 @@ class ZakladkaAnalizy(QWidget):
             self.wprowadz_kategorie(okno.wybrana)
         elif okno.akcja == "dodaj":
             self.wybor_kategorii.emit()
+        okno.deleteLater()
+
+    # --- okno „Wynik analizy” -------------------------------------------
+    def _zbuduj_zastepcza(self) -> QWidget:
+        from PySide6.QtWidgets import QWidget as _W
+
+        karta = _W()
+        uklad = QVBoxLayout(karta)
+        uklad.setContentsMargins(12, 16, 12, 12)
+        self.info_okna_wyniku = QLabel()
+        self.info_okna_wyniku.setWordWrap(True)
+        uklad.addWidget(self.info_okna_wyniku)
+        self.btn_pokaz_okno = QPushButton()
+        self.btn_pokaz_okno.setObjectName("pokazOknoWyniku")
+        self.btn_pokaz_okno.clicked.connect(self.otworz_okno_wyniku)
+        uklad.addWidget(self.btn_pokaz_okno)
+        uklad.addStretch()
+        return karta
+
+    def _podsumowanie_wyniku(self) -> str:
+        if self._analiza is None:
+            return ""
+        ile = sum(1 for o in self._analiza.oceny.values() if o.poprawne)
+        opis = t("result_window.summary", model=self._analiza.model, count=ile, total=len(POLA))
+        if self._wiersze_skladnikow:
+            dobre = all(w.poprawny for w in self._wiersze_skladnikow)
+            opis += " " + t("result_window.summary_components",
+                            count=len(self._wiersze_skladnikow), mark="✓" if dobre else "⚠")
+        return opis
+
+    def _odswiez_zastepcza(self) -> None:
+        self.info_okna_wyniku.setText(
+            t("result_window.placeholder") + "\n\n" + self._podsumowanie_wyniku())
+
+    @property
+    def okno_wyniku_otwarte(self) -> bool:
+        return self.okno_wyniku is not None and self.okno_wyniku.isVisible()
+
+    def otworz_okno_wyniku(self) -> None:
+        """Faktura i Składniki w dużym, osobnym oknie (podgląd PDF zostaje obok)."""
+        if self._analiza is None or self._analiza_dokument_id != self._dokument_id:
+            return
+        if self.okno_wyniku_otwarte:
+            self.okno_wyniku.raise_()
+            self.okno_wyniku.activateWindow()
+            return
+        from gui.okno_wyniku import OknoWynikuAnalizy
+
+        okno = OknoWynikuAnalizy(self.window())
+        self.okno_wyniku = okno
+        for karta in (self.karta_ai_dane, self.karta_ai_skladniki):
+            indeks = self.zakladki_ai.indexOf(karta)
+            if indeks >= 0:
+                self.zakladki_ai.removeTab(indeks)
+        self.zakladki_ai.insertTab(0, self.karta_ai_wynik_w_oknie, t("ai.tab_data"))
+        self.zakladki_ai.setCurrentIndex(0)
+        okno.zakladki.addTab(self.karta_ai_dane, t("result_window.tab_invoice"))
+        okno.zakladki.addTab(self.karta_ai_skladniki, t("components.tab"))
+        self._odswiez_opis_skladnikow()
+        okno.zamknieto.connect(self._okno_wyniku_zamkniete)
+        if self._geometria_okna is not None:
+            okno.restoreGeometry(self._geometria_okna)
+        else:
+            okno.ustaw_rozmiar_poczatkowy()
+        okno.show()
+
+    def zamknij_okno_wyniku(self) -> None:
+        if self.okno_wyniku is not None:
+            self.okno_wyniku.close()
+            self._okno_wyniku_zamkniete()
+
+    def _okno_wyniku_zamkniete(self) -> None:
+        """Karty wracają do panelu; „Otwórz fakturę w oknie” przywróci okno."""
+        okno = self.okno_wyniku
+        if okno is None:
+            return
+        self.okno_wyniku = None
+        self._geometria_okna = okno.saveGeometry()
+        for karta in (self.karta_ai_dane, self.karta_ai_skladniki):
+            indeks = okno.zakladki.indexOf(karta)
+            if indeks >= 0:
+                okno.zakladki.removeTab(indeks)
+        indeks = self.zakladki_ai.indexOf(self.karta_ai_wynik_w_oknie)
+        if indeks >= 0:
+            self.zakladki_ai.removeTab(indeks)
+        self.zakladki_ai.insertTab(0, self.karta_ai_dane, t("ai.tab_data"))
+        self.zakladki_ai.insertTab(1, self.karta_ai_skladniki, t("components.tab"))
+        self.zakladki_ai.setCurrentIndex(0)
+        self._odswiez_opis_skladnikow()
         okno.deleteLater()
 
     # --- składniki faktury ---------------------------------------------
@@ -788,7 +902,10 @@ class ZakladkaAnalizy(QWidget):
             if pole in ("okres_od", "okres_do"):
                 tekst = data_na_ekran(tekst)
             element = QTableWidgetItem(tekst)
-            element.setToolTip(wartosci.get("dowod") or tekst)
+            podpowiedz = wartosci.get("dowod") or tekst
+            if wartosci.get("szczegoly"):
+                podpowiedz += "\n" + wartosci["szczegoly"]
+            element.setToolTip(podpowiedz)
             self.tabela_skladnikow.setItem(r, c, element)
         self.tabela_skladnikow.setItem(
             r, len(self._KOLUMNY_SKLADNIKOW), self._element_tabeli_ai(""))
@@ -860,6 +977,7 @@ class ZakladkaAnalizy(QWidget):
 
     _KOMUNIKATY_SKLADNIKOW = {
         "Zgodne — sprawdź": "components.ok",
+        "Odczytane z tabeli PDF — sprawdź": "components.table",
         "Wpisane przez Ciebie — sprawdź": "components.user",
         "Wiersza nie ma w tekście dokumentu": "components.no_evidence",
         "Wartość netto niezgodna z wierszem": "components.net_mismatch",
@@ -886,6 +1004,12 @@ class ZakladkaAnalizy(QWidget):
             tytul += f" ({len(wiersze)})" + (" ⚠" if problem else "")
         if indeks >= 0:
             self.zakladki_ai.setTabText(indeks, tytul)
+        if self.okno_wyniku is not None:
+            w_oknie = self.okno_wyniku.zakladki.indexOf(self.karta_ai_skladniki)
+            if w_oknie >= 0:
+                self.okno_wyniku.zakladki.setTabText(w_oknie, tytul)
+        if hasattr(self, "karta_ai_wynik_w_oknie"):
+            self._odswiez_zastepcza()
         if analiza is None and not wiersze:
             self.info_skladnikow.setText(t("components.none_yet"))
         elif analiza is not None and analiza.blad and not wiersze:
@@ -1071,6 +1195,7 @@ class ZakladkaAnalizy(QWidget):
         skladniki = self._skladniki_do_przeniesienia()
         if skladniki:
             self.skladniki_zatwierdzone.emit(skladniki)
+        self.zamknij_okno_wyniku()  # dane są już w formularzu (Edycja danych)
         self.sugestie_zatwierdzone.emit(sugestie)
 
     def wprowadz_kategorie(self, nazwa: str) -> None:
