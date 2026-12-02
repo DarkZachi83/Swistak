@@ -54,8 +54,12 @@ class TestProcesFaktury(unittest.TestCase):
                         ["Analiza AI", "Edycja danych", "Faktura", "Dokumenty"]
                     )
                     self.assertEqual(kreator.karty.currentIndex(), kreator.ETAP_ANALIZA)
-                    self.assertEqual(kreator.analiza.tabela_ai.horizontalHeader().sectionResizeMode(2),
-                                     QHeaderView.ResizeMode.Stretch)
+                    # Szerokość każdej kolumny można zmieniać myszą.
+                    naglowek = kreator.analiza.tabela_ai.horizontalHeader()
+                    for kolumna in range(kreator.analiza.tabela_ai.columnCount()):
+                        self.assertEqual(naglowek.sectionResizeMode(kolumna),
+                                         QHeaderView.ResizeMode.Interactive)
+                    self.assertTrue(naglowek.stretchLastSection())
 
                     win.otworz_pdf(pdf)
                     document_id = kreator.aktualny_dokument_id

@@ -149,13 +149,9 @@ class ZakladkaAnalizy(QWidget):
         self.tabela_ai.setWordWrap(True)
         self.tabela_ai.setAlternatingRowColors(True)
         self.tabela_ai.verticalHeader().setVisible(False)
-        self.tabela_ai.setColumnWidth(0, 120)
-        self.tabela_ai.setColumnWidth(1, 160)
-        self.tabela_ai.setColumnWidth(3, 175)
-        self.tabela_ai.setColumnWidth(4, 145)
-        self.tabela_ai.horizontalHeader().setSectionResizeMode(
-            2, QHeaderView.ResizeMode.Stretch
-        )
+        # Wszystkie kolumny można poszerzać myszą (dwuklik na krawędzi
+        # nagłówka dopasowuje szerokość); ostatnia wypełnia resztę miejsca.
+        self._kolumny_do_przeciagania(self.tabela_ai, (120, 190, 320, 190, 145))
         for n, pole in enumerate(POLA):
             self.tabela_ai.setItem(n, 0, self._element_tabeli_ai(ETYKIETY[pole]))
             self.tabela_ai.setItem(n, 4, self._element_tabeli_ai("—"))
@@ -852,7 +848,7 @@ class ZakladkaAnalizy(QWidget):
         tabela.setWordWrap(True)
         tabela.setAlternatingRowColors(True)
         tabela.verticalHeader().setVisible(False)
-        tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._kolumny_do_przeciagania(tabela, (220, 95, 95, 80, 60, 100, 60, 95, 190))
         tabela.itemChanged.connect(self._edytowano_skladnik)
         self.tabela_skladnikow = tabela
         uklad.addWidget(tabela, 1)
@@ -869,6 +865,15 @@ class ZakladkaAnalizy(QWidget):
         akcje.dodaj(self.btn_usun_skladnik)
         uklad.addWidget(akcje)
         return karta
+
+    @staticmethod
+    def _kolumny_do_przeciagania(tabela: QTableWidget, szerokosci: tuple[int, ...]) -> None:
+        naglowek = tabela.horizontalHeader()
+        naglowek.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        naglowek.setStretchLastSection(True)
+        naglowek.setMinimumSectionSize(40)
+        for kolumna, szerokosc in enumerate(szerokosci):
+            tabela.setColumnWidth(kolumna, szerokosc)
 
     def _przetlumacz_skladniki(self) -> None:
         self.tabela_skladnikow.setHorizontalHeaderLabels([

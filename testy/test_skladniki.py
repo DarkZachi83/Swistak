@@ -467,3 +467,20 @@ class TestNumerKontaWGrupach(unittest.TestCase):
                 self.assertEqual(formularz.ed_konto.text(), "61 1090 1014 0000 0712 1981 2874")
             finally:
                 rejestr.zamknij()
+
+
+class TestKolumnyDoPrzeciagania(TestKartaSkladnikow):
+    def test_kolumny_skladnikow_mozna_poszerzac(self):
+        from PySide6.QtWidgets import QHeaderView
+
+        self._wynik()
+        tabela = self.analiza.tabela_skladnikow
+        naglowek = tabela.horizontalHeader()
+        for kolumna in range(tabela.columnCount()):
+            self.assertEqual(naglowek.sectionResizeMode(kolumna),
+                             QHeaderView.ResizeMode.Interactive)
+        naglowek.resizeSection(0, 333)  # jak przeciągnięcie myszą
+        self.assertEqual(naglowek.sectionSize(0), 333)
+        # Szerokość zostaje po ponownym wypełnieniu tabeli (np. po poprawce).
+        tabela.item(2, 7).setText("40,00")
+        self.assertEqual(naglowek.sectionSize(0), 333)
