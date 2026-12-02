@@ -213,6 +213,48 @@ class TestAnalizaZAutomatycznymOdczytem(unittest.TestCase):
         self.assertIn("wzorca", ocena.komunikat)
 
 
+    def test_nowa_faktura_bez_kategorii_otwiera_okno(self):
+        from gui.dialog_przypisz_kategorie import DialogPrzypiszKategorie
+
+        analiza = self._wynik_z_kategoria("Gaz")
+        with patch.object(DialogPrzypiszKategorie, "open") as otworz:
+            self.app.processEvents()  # okno pojawia się po pokazaniu wyników
+        otworz.assert_called_once()
+        okno = analiza._okno_kategorii
+        self.assertIsInstance(okno, DialogPrzypiszKategorie)
+        self.assertEqual(okno.lista.currentData(), "Gaz")
+        self.assertIn("propozycja AI", okno.lista.currentText())
+        okno.btn_przypisz.click()
+        self.assertIsNone(analiza._okno_kategorii)
+        ocena = analiza._analiza.oceny["kategoria_sugerowana"]
+        self.assertTrue(ocena.poprawne)
+        self.assertEqual(ocena.wartosc, "Gaz")
+
+    def test_okno_bez_propozycji_wymaga_wyboru(self):
+        from gui.dialog_przypisz_kategorie import DialogPrzypiszKategorie
+
+        analiza = self._wynik_z_kategoria(None)
+        with patch.object(DialogPrzypiszKategorie, "open"):
+            self.app.processEvents()
+        okno = analiza._okno_kategorii
+        self.assertFalse(okno.btn_przypisz.isEnabled())
+        with patch.object(self.kreator, "_dodaj_kategorie") as dodaj:
+            analiza.wybor_kategorii.disconnect()
+            analiza.wybor_kategorii.connect(dodaj)
+            okno.btn_dodaj.click()
+        dodaj.assert_called_once()
+
+    def test_okno_nie_pojawia_sie_przy_kategorii_z_wzorca(self):
+        from gui.dialog_przypisz_kategorie import DialogPrzypiszKategorie
+
+        self.kreator.analiza._aktywny_wzorzec = {"category": "Gaz"}
+        analiza = self._wynik_z_kategoria("Inne")
+        with patch.object(DialogPrzypiszKategorie, "open") as otworz:
+            self.app.processEvents()
+        otworz.assert_not_called()
+        self.assertIsNone(analiza._okno_kategorii)
+
+
 class TestWarstwaTekstowaIDowodRozdzielony(unittest.TestCase):
     SMIECI = ("Numer klienta: 12345\n"
               + "(cid:101)(cid:102) " * 300 + "\n"

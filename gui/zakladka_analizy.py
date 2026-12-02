@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from PySide6.QtCore import Qt, QThreadPool, Signal, Slot
+from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal, Slot
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
     QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem,
@@ -114,6 +114,7 @@ class ZakladkaAnalizy(QWidget):
         # Kategoria: wybiera użytkownik (lista w tabeli) albo zatwierdzony wzorzec.
         self._kategoria_z_wzorca = False
         self.wybor_kategorii_ai: QComboBox | None = None
+        self._okno_kategorii = None  # okno „przypisz kategorię” po analizie
         uklad = QVBoxLayout(self)
         uklad.setContentsMargins(10, 8, 10, 8)
         uklad.setSpacing(4)
@@ -434,6 +435,8 @@ class ZakladkaAnalizy(QWidget):
         self._pola_potwierdzone_recznie.clear()
         self._kategoria_z_wzorca = False
         self._usun_wybor_kategorii()
+        if self._okno_kategorii is not None:
+            self._okno_kategorii.reject()  # wynik dotyczył poprzedniej analizy
         self._aktualizuje_tabele_ai = True
         try:
             for r in range(len(POLA)):
@@ -651,6 +654,37 @@ class ZakladkaAnalizy(QWidget):
         self._ustaw_wybor_kategorii()
         self.zakladki_ai.setCurrentIndex(0)
         self.stan_pracy_zmieniony.emit()
+        if not self._analiza.oceny["kategoria_sugerowana"].poprawne:
+            # Nowa faktura bez kategorii z wzorca: wyraźne okno po pokazaniu wyników.
+            QTimer.singleShot(0, lambda d=dokument_id: self.zapytaj_o_kategorie(d))
+
+    def zapytaj_o_kategorie(self, dokument_id: int | None = None) -> None:
+        """„Wykryto nową fakturę bez kategorii — przypisz kategorię”."""
+        if (self._analiza is None or self._analiza_dokument_id != self._dokument_id
+                or (dokument_id is not None and dokument_id != self._dokument_id)
+                or self._analiza.oceny["kategoria_sugerowana"].poprawne
+                or self._okno_kategorii is not None):
+            return
+        from gui.dialog_przypisz_kategorie import DialogPrzypiszKategorie
+
+        oceny = self._analiza.oceny
+        dostawca = oceny["dostawca"].wartosc if oceny["dostawca"].poprawne else None
+        okno = DialogPrzypiszKategorie(
+            self.window(), self._nazwy_kategorii(),
+            propozycja=oceny["kategoria_sugerowana"].wartosc, dostawca=dostawca,
+        )
+        self._okno_kategorii = okno
+        okno.finished.connect(lambda _wynik, o=okno: self._kategoria_z_okna(o))
+        okno.open()
+
+    def _kategoria_z_okna(self, okno) -> None:
+        self._okno_kategorii = None
+        if okno.akcja == "przypisz" and okno.wybrana:
+            self._kategoria_z_wzorca = False
+            self.wprowadz_kategorie(okno.wybrana)
+        elif okno.akcja == "dodaj":
+            self.wybor_kategorii.emit()
+        okno.deleteLater()
 
     # --- kategoria wybierana przez użytkownika -------------------------
     _DODAJ_KATEGORIE = "__dodaj__"

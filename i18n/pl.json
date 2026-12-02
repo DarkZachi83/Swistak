@@ -726,5 +726,13 @@
   "validation.category_template": "Kategoria pochodzi z zatwierdzonego wzorca tego dostawcy — sprawdź.",
   "validation.category_template.short": "Z wzorca — sprawdź",
   "read.method_tekst_ocr": "tekst + uzupełnienie OCR",
-  "read.method_tekst_ocr_ai": "tekst + uzupełnienie OCR AI"
+  "read.method_tekst_ocr_ai": "tekst + uzupełnienie OCR AI",
+  "category_prompt.title": "Nowa faktura — przypisz kategorię",
+  "category_prompt.headline": "Wykryto nową fakturę bez przypisanej kategorii",
+  "category_prompt.body": "Przypisz kategorię, aby faktura trafiła do właściwej grupy w statystykach i planie rachunków.",
+  "category_prompt.body_supplier": "Faktura od „{supplier}” nie ma jeszcze kategorii. Przypisz ją, aby trafiła do właściwej grupy w statystykach i planie rachunków.",
+  "category_prompt.hint": "Wybierz z listy kategorię domyślną lub własną albo dodaj nową. Gdy zapiszesz wzorzec tego dostawcy, następne faktury dostaną kategorię automatycznie.",
+  "category_prompt.ai_mark": "  (propozycja AI)",
+  "category_prompt.assign": "Przypisz",
+  "category_prompt.later": "Później"
 }

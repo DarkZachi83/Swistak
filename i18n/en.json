@@ -726,5 +726,13 @@
   "validation.category_template": "The category comes from this supplier's approved template — review.",
   "validation.category_template.short": "From template — review",
   "read.method_tekst_ocr": "text + OCR supplement",
-  "read.method_tekst_ocr_ai": "text + AI OCR supplement"
+  "read.method_tekst_ocr_ai": "text + AI OCR supplement",
+  "category_prompt.title": "New invoice — assign a category",
+  "category_prompt.headline": "A new invoice without a category was detected",
+  "category_prompt.body": "Assign a category so the invoice lands in the right group in statistics and the bill plan.",
+  "category_prompt.body_supplier": "The invoice from “{supplier}” has no category yet. Assign one so it lands in the right group in statistics and the bill plan.",
+  "category_prompt.hint": "Choose a default or custom category from the list, or add a new one. Once you save this supplier's template, later invoices get the category automatically.",
+  "category_prompt.ai_mark": "  (AI proposal)",
+  "category_prompt.assign": "Assign",
+  "category_prompt.later": "Later"
 }

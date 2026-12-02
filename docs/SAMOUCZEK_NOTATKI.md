@@ -46,3 +46,9 @@ przy każdej zmianie zachowania programu widocznej dla użytkownika.
 - [ ] Mały model (4b) słabiej czyta drobny druk. Przy 16 GB RAM rozważ
       większy model (poradnik pokazuje, które się zmieszczą).
 - [ ] Kod QR: przeniesienie kwoty i konta wymaga osobnego potwierdzenia.
+- [ ] Kategoria: przy nowej fakturze (brak zatwierdzonego wzorca dostawcy)
+      Świstak po analizie **sam otwiera okno „Wykryto nową fakturę bez
+      przypisanej kategorii”**. Wybór z listy (domyślne + własne, propozycja AI
+      oznaczona), „Dodaj nową kategorię…” albo „Później” (wtedy lista
+      w wierszu Kategoria w karcie DANE). Po zapisaniu wzorca kolejne faktury
+      tego dostawcy dostają kategorię automatycznie.
