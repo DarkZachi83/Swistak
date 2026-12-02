@@ -410,6 +410,12 @@ class FormularzFaktury(QObject):
         if numer >= 0:
             self.wybor_kategoria.setCurrentIndex(numer)
 
+    def ustaw_oplacona(self, data_iso: str) -> None:
+        """Oznacz w formularzu jako opłaconą (decyzja i data od użytkownika)."""
+        self.wybor_status.setCurrentIndex(self.wybor_status.findData("oplacony"))
+        self.ed_oplacono.setEnabled(True)
+        self.ed_oplacono.setText(data_na_ekran(data_iso))
+
     def wczytaj_platnosc(self, zapis: sqlite3.Row) -> None:
         with QSignalBlocker(self.wybor_status):
             self.wybor_status.setCurrentIndex(self.wybor_status.findData(zapis["status"]))

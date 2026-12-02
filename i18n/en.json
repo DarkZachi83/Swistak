@@ -776,5 +776,12 @@
   "result_window.summary": "Model {model}: {count}/{total} fields passed the checks.",
   "result_window.summary_components": "Components: {count} {mark}.",
   "validation.account_in_document": "The same account number appears in the document text and its checksum is valid. Check the PDF.",
-  "validation.account_in_document.short": "Account in document — review"
+  "validation.account_in_document.short": "Account in document — review",
+  "dashboard.overdue_old": "Of which over {days} days overdue: {count} — check whether they are already paid.",
+  "payment.old_title": "Invoice with a past due date",
+  "payment.old_question": "This invoice's due date ({due}) passed {days} days ago.\n\nIs this invoice already paid?",
+  "payment.old_paid": "Yes, paid",
+  "payment.old_unpaid": "No, still unpaid",
+  "payment.old_date": "Payment date (DD.MM.YYYY) — e.g. from your bank statement. Suggested: the due date.",
+  "payment.old_bad_date": "Enter a valid payment date in DD.MM.YYYY format (not later than today)."
 }

@@ -776,5 +776,12 @@
   "result_window.summary": "Model {model}: {count}/{total} pól przeszło kontrolę.",
   "result_window.summary_components": "Składniki: {count} {mark}.",
   "validation.account_in_document": "Ten sam numer konta występuje w tekście dokumentu, a jego suma kontrolna jest poprawna. Sprawdź z PDF.",
-  "validation.account_in_document.short": "Konto w dokumencie — sprawdź"
+  "validation.account_in_document.short": "Konto w dokumencie — sprawdź",
+  "dashboard.overdue_old": "W tym ponad {days} dni po terminie: {count} — sprawdź, czy nie są już opłacone.",
+  "payment.old_title": "Faktura z dawnym terminem płatności",
+  "payment.old_question": "Termin płatności tej faktury ({due}) minął {days} dni temu.\n\nCzy ta faktura jest już opłacona?",
+  "payment.old_paid": "Tak, opłacona",
+  "payment.old_unpaid": "Nie, nadal do zapłaty",
+  "payment.old_date": "Data zapłaty (DD.MM.RRRR) — np. z wyciągu bankowego. Podpowiedź: termin płatności.",
+  "payment.old_bad_date": "Podaj poprawną datę zapłaty w formacie DD.MM.RRRR (nie późniejszą niż dziś)."
 }

@@ -348,7 +348,11 @@ class TestKartaSkladnikow(unittest.TestCase):
         formularz = self.kreator.formularz
         self.assertEqual(len(formularz.skladniki), 3)
         self.assertIn("Energia czynna", formularz.podsumowanie_wartosci["skladniki"].text())
-        formularz.ed_wystawiono.setText("05.03.2026")
+        from ai_core.hybrid import today_warsaw
+        from uslugi.daty import data_na_ekran
+
+        # Bieżąca faktura: bez pytania o dawną płatność (osobny test niżej).
+        formularz.ed_wystawiono.setText(data_na_ekran(today_warsaw()))
         formularz.ed_kwota.setText("246,00")
         formularz.wybor_kategoria.setCurrentIndex(1)
         self.kreator._zapisz_rachunek()
@@ -484,3 +488,93 @@ class TestKolumnyDoPrzeciagania(TestKartaSkladnikow):
         # Szerokość zostaje po ponownym wypełnieniu tabeli (np. po poprawce).
         tabela.item(2, 7).setText("40,00")
         self.assertEqual(naglowek.sectionSize(0), 333)
+
+
+class TestDawnaFaktura(TestKartaSkladnikow):
+    """Faktura sprzed lat nie powinna „beztrosko” wisieć jako do zapłaty."""
+
+    def _wypelnij(self, termin_iso):
+        from uslugi.daty import data_na_ekran
+
+        formularz = self.kreator.formularz
+        formularz.ed_dostawca.setText("Syntetyczna Energia")
+        formularz.ed_kwota.setText("246,00")
+        formularz.ed_wystawiono.setText(data_na_ekran(termin_iso))
+        formularz.ed_termin.setText(data_na_ekran(termin_iso))
+        formularz.wybor_kategoria.setCurrentIndex(1)
+        return formularz
+
+    def _odpowiedz(self, przycisk_klucz):
+        from i18n import t
+
+        def kliknij(okno):
+            for przycisk in okno.buttons():
+                if przycisk.text() == t(przycisk_klucz):
+                    okno._kliknieto = przycisk
+            return 0
+        return kliknij
+
+    def test_stara_faktura_pytanie_i_oznaczenie_opłaconej(self):
+        from i18n import t
+
+        self._wypelnij("2025-06-10")
+        kliknieto = {}
+
+        def exec_(okno):
+            kliknieto["tak"] = next(b for b in okno.buttons() if b.text() == t("payment.old_paid"))
+            return 0
+
+        with patch.object(QMessageBox, "exec", exec_), \
+                patch.object(QMessageBox, "clickedButton", lambda okno: kliknieto["tak"]), \
+                patch("gui.kreator_faktury.QInputDialog.getText", return_value=("12.06.2025", True)):
+            self.kreator._zapisz_rachunek()
+        zapis = self.rejestr.rachunek(self.kreator.aktualny_dokument_id)
+        self.assertEqual(zapis["status"], "oplacony")
+        self.assertEqual(zapis["data_oplacenia"], "2025-06-12")
+
+    def test_stara_faktura_nadal_do_zaplaty(self):
+        from i18n import t
+
+        self._wypelnij("2025-06-10")
+        kliknieto = {}
+
+        def exec_(okno):
+            kliknieto["nie"] = next(b for b in okno.buttons() if b.text() == t("payment.old_unpaid"))
+            return 0
+
+        with patch.object(QMessageBox, "exec", exec_), \
+                patch.object(QMessageBox, "clickedButton", lambda okno: kliknieto["nie"]):
+            self.kreator._zapisz_rachunek()
+        self.assertEqual(self.rejestr.rachunek(self.kreator.aktualny_dokument_id)["status"],
+                         "do_zaplaty")
+
+    def test_anulowanie_pytania_nie_zapisuje(self):
+        self._wypelnij("2025-06-10")
+        with patch.object(QMessageBox, "exec", lambda okno: 0), \
+                patch.object(QMessageBox, "clickedButton", lambda okno: None):
+            self.kreator._zapisz_rachunek()
+        self.assertIsNone(self.rejestr.rachunek(self.kreator.aktualny_dokument_id))
+
+    def test_biezaca_faktura_bez_pytania(self):
+        from ai_core.hybrid import today_warsaw
+
+        self._wypelnij(today_warsaw())
+        with patch.object(QMessageBox, "exec", side_effect=AssertionError("nie pytaj")):
+            self.kreator._zapisz_rachunek()
+        self.assertEqual(self.rejestr.rachunek(self.kreator.aktualny_dokument_id)["status"],
+                         "do_zaplaty")
+
+    def test_pulpit_podpowiada_dawne_zaleglosci(self):
+        from datetime import date
+        from uslugi.finanse import Finanse
+
+        self._wypelnij("2025-06-10")
+        with patch.object(QMessageBox, "exec", lambda okno: 0), \
+                patch.object(QMessageBox, "clickedButton",
+                             lambda okno: next(b for b in okno.buttons()
+                                               if b.text().startswith("Nie"))):
+            self.kreator._zapisz_rachunek()
+        sumy = Finanse(self.rejestr.db).podsumowanie_terminow(date(2026, 12, 2))
+        self.assertEqual(sumy["old_overdue_count"], 1)
+        self.okno.pulpit.odswiez()
+        self.assertIn("ponad 90 dni po terminie: 1", self.okno.pulpit.opisy["overdue"].text())

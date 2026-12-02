@@ -111,14 +111,22 @@ class Finanse:
     def __init__(self, db: sqlite3.Connection):
         self.db = db
 
+    DNI_DAWNO_PO_TERMINIE = 90
+
     def podsumowanie_terminow(self, dzisiaj: date) -> dict[str, int]:
-        """Aktywne należności. Okno płatności obejmuje dziś i kolejne 7 dni."""
+        """Aktywne należności. Okno płatności obejmuje dziś i kolejne 7 dni.
+
+        ``old_overdue_*``: ponad 90 dni po terminie — zwykle dawno opłacone
+        faktury archiwalne, których płatności nikt nie wpisał.
+        """
         dzien = dzisiaj.isoformat()
         koniec = (dzisiaj + timedelta(days=7)).isoformat()
+        dawno = (dzisiaj - timedelta(days=self.DNI_DAWNO_PO_TERMINIE)).isoformat()
         row = self.db.execute(
             """
             WITH naleznosci AS (
                 SELECT kwota_grosze, termin_platnosci < :dzis AS po_terminie,
+                       termin_platnosci < :dawno AS dawno_po_terminie,
                        termin_platnosci BETWEEN :dzis AND :koniec AS wkrotce
                 FROM rachunki WHERE wycofano_utc IS NULL AND status='do_zaplaty'
             )
@@ -127,10 +135,11 @@ class Finanse:
                    COUNT(*) FILTER (WHERE po_terminie) AS overdue_count,
                    COALESCE(SUM(kwota_grosze) FILTER (WHERE po_terminie), 0) AS overdue_grosze,
                    COUNT(*) FILTER (WHERE wkrotce) AS due_soon_count,
-                   COALESCE(SUM(kwota_grosze) FILTER (WHERE wkrotce), 0) AS due_soon_grosze
+                   COALESCE(SUM(kwota_grosze) FILTER (WHERE wkrotce), 0) AS due_soon_grosze,
+                   COUNT(*) FILTER (WHERE dawno_po_terminie) AS old_overdue_count
             FROM naleznosci
             """,
-            {"dzis": dzien, "koniec": koniec},
+            {"dzis": dzien, "koniec": koniec, "dawno": dawno},
         ).fetchone()
         return dict(row)
 

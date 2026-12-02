@@ -150,6 +150,7 @@ class TestPulpit(unittest.TestCase):
             "unpaid_count": 5, "unpaid_grosze": 1515,
             "overdue_count": 1, "overdue_grosze": 101,
             "due_soon_count": 2, "due_soon_grosze": 505,
+            "old_overdue_count": 0,
         })
         window = self.okno()
         pola = window.pulpit.wartosci

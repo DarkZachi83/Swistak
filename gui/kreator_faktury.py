@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
+    QAbstractItemView, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
     QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
     QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
 )
@@ -616,6 +616,8 @@ class KreatorFaktury(QScrollArea):
         if self.aktualny_dokument_id is None:
             return
         try:
+            if not self._zapytaj_o_stara_platnosc():
+                return
             formularz = self.formularz.stan()
             zapisany = self._zapisany_formularz
             data_oplacenia = formularz.oplacono.strip() if formularz.status == "oplacony" else ""
@@ -686,6 +688,61 @@ class KreatorFaktury(QScrollArea):
             self.formularz.ustaw_fokus_daty(wystawienia=wystawienia)
         except (ValueError, OSError, sqlite3.Error) as blad:
             QMessageBox.warning(self.window(), t("msg.bill_save_error"), str(blad))
+
+    DNI_DO_PYTANIA_O_PLATNOSC = 30
+
+    def _zapytaj_o_stara_platnosc(self) -> bool:
+        """Nowa faktura z terminem sprzed ponad 30 dni: zapytaj, czy już opłacona.
+
+        Zwraca False, gdy użytkownik anulował zapis. Status zmieniamy wyłącznie
+        po decyzji użytkownika i z datą, którą on podał.
+        """
+        from datetime import date, timedelta
+
+        from ai_core.hybrid import today_warsaw
+        from uslugi.daty import data_do_zapisu, data_na_ekran
+
+        stan = self.formularz.stan()
+        if (stan.status != "do_zaplaty" or self.aktualny_dokument_id is None
+                or self.rejestr.rachunek(self.aktualny_dokument_id) is not None):
+            return True
+        termin = stan.termin or stan.wystawiono
+        try:
+            termin_data = date.fromisoformat(termin)
+        except ValueError:
+            return True
+        dzis = date.fromisoformat(today_warsaw())
+        dni = (dzis - termin_data).days
+        if dni <= self.DNI_DO_PYTANIA_O_PLATNOSC:
+            return True
+        pytanie = QMessageBox(self.window())
+        pytanie.setIcon(QMessageBox.Icon.Question)
+        pytanie.setWindowTitle(t("payment.old_title"))
+        pytanie.setText(t("payment.old_question", days=dni, due=data_na_ekran(termin)))
+        tak = pytanie.addButton(t("payment.old_paid"), QMessageBox.ButtonRole.YesRole)
+        nie = pytanie.addButton(t("payment.old_unpaid"), QMessageBox.ButtonRole.NoRole)
+        pytanie.addButton(QMessageBox.StandardButton.Cancel)
+        pytanie.setDefaultButton(tak)
+        pytanie.exec()
+        if pytanie.clickedButton() is nie:
+            return True
+        if pytanie.clickedButton() is not tak:
+            return False
+        tekst, ok = QInputDialog.getText(
+            self.window(), t("payment.old_title"), t("payment.old_date"),
+            text=data_na_ekran(termin),
+        )
+        if not ok:
+            return False
+        data_iso = data_do_zapisu(tekst)
+        try:
+            if date.fromisoformat(data_iso) > dzis:
+                raise ValueError
+        except ValueError:
+            QMessageBox.warning(self.window(), t("payment.old_title"), t("payment.old_bad_date"))
+            return False
+        self.formularz.ustaw_oplacona(data_iso)
+        return True
 
     def _zmien_strone(self, krok: int) -> None:
         try:

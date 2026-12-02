@@ -55,6 +55,10 @@ przy każdej zmianie zachowania programu widocznej dla użytkownika.
 - [ ] Mały model (4b) słabiej czyta drobny druk. Przy 16 GB RAM rozważ
       większy model (poradnik pokazuje, które się zmieszczą).
 - [ ] Kod QR: przeniesienie kwoty i konta wymaga osobnego potwierdzenia.
+- [ ] Faktury archiwalne: przy zapisie faktury z terminem sprzed ponad 30 dni
+      Świstak pyta „Czy ta faktura jest już opłacona?” i prosi o datę zapłaty
+      (podpowiada termin). Na pulpicie karta „Po terminie” pokazuje, ile faktur
+      jest ponad 90 dni po terminie — warto sprawdzić, czy nie są opłacone.
 - [ ] Kategoria: przy nowej fakturze (brak zatwierdzonego wzorca dostawcy)
       Świstak po analizie **sam otwiera okno „Wykryto nową fakturę bez
       przypisanej kategorii”**. Wybór z listy (domyślne + własne, propozycja AI
