@@ -182,6 +182,10 @@ class Pulpit(QScrollArea):
                 tekst += "\n" + t("dashboard.overdue_old", count=sumy["old_overdue_count"],
                                    days=Finanse.DNI_DAWNO_PO_TERMINIE)
             opis.setText(tekst)
+            # Kolor kwoty jak w „Moich fakturach”: czerwony po terminie, żółty wkrótce.
+            kolor = {"overdue": "#e35d6a", "due_soon": "#f0c040"}.get(klucz)
+            self.wartosci[klucz].setStyleSheet(
+                f"color: {kolor};" if kolor and sumy[klucz + "_count"] else "")
 
         stany = Counter(wiersz["state"] for wiersz in historia.oczekiwania(wybrany, dzisiaj=dzis))
         self.brak_oczekiwan.setVisible(not stany)

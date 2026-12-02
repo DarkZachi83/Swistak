@@ -783,5 +783,11 @@
   "payment.old_paid": "Yes, paid",
   "payment.old_unpaid": "No, still unpaid",
   "payment.old_date": "Payment date (DD.MM.YYYY) — e.g. from your bank statement. Suggested: the due date.",
-  "payment.old_bad_date": "Enter a valid payment date in DD.MM.YYYY format (not later than today)."
+  "payment.old_bad_date": "Enter a valid payment date in DD.MM.YYYY format (not later than today).",
+  "invoices.urgency.po_terminie": "overdue",
+  "invoices.urgency.wkrotce": "due today or within 7 days",
+  "invoices.urgency.pozniej": "due in more than 7 days",
+  "invoices.status_overdue": "Unpaid · {days} days overdue",
+  "invoices.status_today": "Unpaid · due today",
+  "invoices.status_in_days": "Unpaid · due in {days} days"
 }

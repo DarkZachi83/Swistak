@@ -578,3 +578,61 @@ class TestDawnaFaktura(TestKartaSkladnikow):
         self.assertEqual(sumy["old_overdue_count"], 1)
         self.okno.pulpit.odswiez()
         self.assertIn("ponad 90 dni po terminie: 1", self.okno.pulpit.opisy["overdue"].text())
+
+
+class TestKoloryPilnosci(unittest.TestCase):
+    def test_granice_jak_na_pulpicie(self):
+        from uslugi.finanse import pilnosc_platnosci as p
+
+        dzis = "2026-03-10"
+        self.assertEqual(p("do_zaplaty", "2026-03-09", dzis), "po_terminie")
+        self.assertEqual(p("do_zaplaty", "2026-03-10", dzis), "wkrotce")
+        self.assertEqual(p("do_zaplaty", "2026-03-17", dzis), "wkrotce")
+        self.assertEqual(p("do_zaplaty", "2026-03-18", dzis), "pozniej")
+        self.assertIsNone(p("oplacony", "2026-03-01", dzis))
+        self.assertIsNone(p("do_zaplaty", None, dzis))
+
+    def test_moje_faktury_kolory_i_opis_statusu(self):
+        from datetime import date, timedelta
+
+        from ai_core.hybrid import today_warsaw
+        from gui.tabela_faktur import KOLORY_PILNOSCI, PILNOSC_ROLE, TabelaFaktur
+        from i18n import set_language
+
+        QApplication.instance() or QApplication([])
+        set_language("pl")
+        dzis = date.fromisoformat(today_warsaw())
+        with tempfile.TemporaryDirectory() as folder:
+            rejestr = RejestrRachunkow(Path(folder) / "dane")
+            try:
+                kategoria = int(rejestr.kategorie()[0]["id"])
+                for numer, przesuniecie in (("A/1", -5), ("B/2", 3), ("C/3", 20)):
+                    pdf = Path(folder) / f"{numer.replace('/', '_')}.pdf"
+                    pdf.write_bytes(b"%PDF-1.4\n% " + numer.encode() + b"\n")
+                    dok, _ = rejestr.importuj_pdf(pdf)
+                    rejestr.zapisz_rachunek(DaneRachunku(
+                        dokument_id=dok, dostawca="Syntetyczny Dostawca", numer=numer,
+                        kwota="10,00", kategoria_id=kategoria,
+                        data_wystawienia=(dzis - timedelta(days=30)).isoformat(),
+                        termin_platnosci=(dzis + timedelta(days=przesuniecie)).isoformat()))
+                widok = TabelaFaktur(rejestr)
+                widok.przetlumacz()
+                widok.odswiez()
+                wiersze = {}
+                for r in range(widok.tabela.rowCount()):
+                    wiersze[widok.tabela.item(r, 1).text()] = r
+                oczekiwane = {"A/1": ("po_terminie", "5 dni po terminie"),
+                              "B/2": ("wkrotce", "za 3 dni"),
+                              "C/3": ("pozniej", "za 20 dni")}
+                for numer, (pilnosc, opis) in oczekiwane.items():
+                    r = wiersze[numer]
+                    self.assertEqual(widok.tabela.item(r, 0).data(PILNOSC_ROLE), pilnosc)
+                    self.assertEqual(widok.tabela.item(r, 4).background().color(),
+                                     KOLORY_PILNOSCI[pilnosc])
+                    self.assertIn(opis, widok.tabela.item(r, 6).text())
+                    # Daty jak na fakturze.
+                    self.assertRegex(widok.tabela.item(r, 3).text(), r"^\d{2}\.\d{2}\.\d{4}$")
+                self.assertIn("po terminie", widok.legenda.text())
+                widok.deleteLater()
+            finally:
+                rejestr.zamknij()

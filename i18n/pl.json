@@ -783,5 +783,11 @@
   "payment.old_paid": "Tak, opłacona",
   "payment.old_unpaid": "Nie, nadal do zapłaty",
   "payment.old_date": "Data zapłaty (DD.MM.RRRR) — np. z wyciągu bankowego. Podpowiedź: termin płatności.",
-  "payment.old_bad_date": "Podaj poprawną datę zapłaty w formacie DD.MM.RRRR (nie późniejszą niż dziś)."
+  "payment.old_bad_date": "Podaj poprawną datę zapłaty w formacie DD.MM.RRRR (nie późniejszą niż dziś).",
+  "invoices.urgency.po_terminie": "po terminie",
+  "invoices.urgency.wkrotce": "płatne dziś lub w ciągu 7 dni",
+  "invoices.urgency.pozniej": "do zapłaty za więcej niż 7 dni",
+  "invoices.status_overdue": "Do zapłaty · {days} dni po terminie",
+  "invoices.status_today": "Do zapłaty · termin dziś",
+  "invoices.status_in_days": "Do zapłaty · za {days} dni"
 }

@@ -107,6 +107,28 @@ def uniewaznij_kompletnosc(db: sqlite3.Connection, cykl: str | None, powod: str)
     return True
 
 
+DNI_OKNA_PLATNOSCI = 7
+
+
+def pilnosc_platnosci(status: str, termin_iso: str | None, dzis_iso: str) -> str | None:
+    """Pilność nieopłaconej faktury — te same granice co karty na pulpicie.
+
+    "po_terminie" (termin przed dziś), "wkrotce" (dziś i kolejne 7 dni),
+    "pozniej" (dalej niż 7 dni); None — opłacona albo bez terminu.
+    """
+    if status != "do_zaplaty" or not termin_iso:
+        return None
+    try:
+        termin, dzis = date.fromisoformat(termin_iso), date.fromisoformat(dzis_iso)
+    except ValueError:
+        return None
+    if termin < dzis:
+        return "po_terminie"
+    if termin <= dzis + timedelta(days=DNI_OKNA_PLATNOSCI):
+        return "wkrotce"
+    return "pozniej"
+
+
 class Finanse:
     def __init__(self, db: sqlite3.Connection):
         self.db = db

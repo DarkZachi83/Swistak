@@ -40,6 +40,9 @@ przy każdej zmianie zachowania programu widocznej dla użytkownika.
   i SKŁADNIKI w dużym oknie, podgląd PDF zostaje obok. Po zamknięciu —
   przycisk „Otwórz fakturę w oknie”.
 - Karta **AGENT**: wybór modelu, wzorce, wskazówki.
+- **Moje faktury — kolory:** czerwony = po terminie, żółty = płatne dziś
+  lub w ciągu 7 dni, zielony = więcej niż 7 dni do terminu; opłacone bez
+  koloru. Kolumna Status mówi to samo słowami („5 dni po terminie”, „za 3 dni”).
 - Karta **TEKST**: odczytany tekst dokumentu, kopiowanie, ponowny odczyt.
 
 ## Tematy samouczka (do rozpisania)
