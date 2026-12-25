@@ -10,6 +10,7 @@ from uslugi.rachunki import DaneRachunku, RejestrRachunkow, grosze_na_kwote, kwo
 
 def zapisz_z_potwierdzeniem(
     parent: QWidget, rejestr: RejestrRachunkow, dane: DaneRachunku,
+    skladniki: list | None = None,
 ) -> int | None:
     """Zwróć identyfikator zapisu lub None po odmowie potwierdzenia."""
     istniejaca = rejestr.znajdz_duplikat(dane)
@@ -52,5 +53,5 @@ def zapisz_z_potwierdzeniem(
         wersja = int(istniejaca["wersja_rekordu"])
     return rejestr.zapisz_rachunek(
         dane, nadpisz_id=nadpisz_id, expected_version=wersja,
-        potwierdz_korekte_oplaconej=potwierdz_korekte,
+        potwierdz_korekte_oplaconej=potwierdz_korekte, skladniki=skladniki,
     )

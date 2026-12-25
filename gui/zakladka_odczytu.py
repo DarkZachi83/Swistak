@@ -24,6 +24,10 @@ class ZakladkaOdczytu(QWidget):
     tekst_odczytany = Signal()
     stan_pracy_zmieniony = Signal()
     status_zmieniony = Signal(str, dict)
+    model_wizji_wybrany = Signal(str, str)  # klucz ustawień, model
+    otworz_ustawienia = Signal()
+    # Odczyt nie dał tekstu: komunikat błędu albo "" (anulowano / obsłużono).
+    odczyt_nieudany = Signal(str)
 
     def __init__(self):
         """Podgląd surowego tekstu, zanim trafi do Ollamy."""
@@ -32,6 +36,10 @@ class ZakladkaOdczytu(QWidget):
         self._silnik_ocr = "auto"
         self._model_ocr = "gemma3:4b"
         self._limit_czasu = None
+        self._wlasny_model_ocr = False
+        # Odczyt uruchomiony przez Analizę AI: błąd obsługuje poradnik OCR.
+        self.tryb_automatyczny = False
+        self._ostatni_odczyt: tuple[Path, Zaznaczenie | None] | None = None
         uklad = QVBoxLayout(self)
         uklad.setContentsMargins(10, 12, 10, 12)
         uklad.setSpacing(10)
@@ -69,6 +77,9 @@ class ZakladkaOdczytu(QWidget):
         self.btn_analizuj_z_odczytu = QPushButton()
         self.btn_analizuj_z_odczytu.clicked.connect(self.analiza_zadana)
         uklad.addWidget(self.btn_analizuj_z_odczytu)
+        # Karta TEKST w Analizie AI: analiza i QR mają przyciski w karcie DANE.
+        self.btn_analizuj_z_odczytu.hide()
+        self.btn_odczytaj_qr.hide()
         self.komunikat("read.start")
 
     def wczytaj_ustawienia(self, prefs: dict) -> None:
@@ -79,6 +90,7 @@ class ZakladkaOdczytu(QWidget):
         self._model_ocr = (prefs.get("ocr_model") or prefs.get("ollama_model")
                            or "gemma3:4b")
         self._limit_czasu = limit_czasu_ai(prefs)
+        self._wlasny_model_ocr = bool(prefs.get("ocr_model"))
 
     @property
     def silnik_ocr(self) -> str:
@@ -139,6 +151,7 @@ class ZakladkaOdczytu(QWidget):
             model_ocr=self._model_ocr, limit_czasu=self._limit_czasu,
         )
         self._zadanie_odczytu = zadanie
+        self._ostatni_odczyt = (sciezka, obszar)
         self.pole_odczytu.clear()
         self.komunikat(
             "read.running_model" if self._silnik_ocr == "model" else "read.running"
@@ -147,11 +160,13 @@ class ZakladkaOdczytu(QWidget):
         zadanie.sygnaly.gotowe.connect(self._odczyt_gotowy)
         zadanie.sygnaly.blad.connect(self._odczyt_blad)
         zadanie.sygnaly.anulowano.connect(self._odczyt_anulowano)
+        zadanie.sygnaly.brak_wizji.connect(self._brak_wizji)
         QThreadPool.globalInstance().start(zadanie)
 
     @Slot(object)
     def _odczyt_gotowy(self, wynik: WynikOdczytu) -> None:
         self._zadanie_odczytu = None
+        self.tryb_automatyczny = False
         self.pole_odczytu.setPlainText(wynik.tekst_dla_llm)
         self.tekst_odczytany.emit()
         self.stan_pracy_zmieniony.emit()
@@ -170,13 +185,40 @@ class ZakladkaOdczytu(QWidget):
         self._zadanie_odczytu = None
         self.stan_pracy_zmieniony.emit()
         self.komunikat("read.error")
+        if self.tryb_automatyczny:
+            self.tryb_automatyczny = False
+            self.odczyt_nieudany.emit(komunikat or "?")
+            return
         QMessageBox.warning(self.window(), t("msg.pdf"), komunikat)
+        self.odczyt_nieudany.emit("")
+
+    @Slot(str, object)
+    def _brak_wizji(self, model: str, zainstalowane) -> None:
+        self._zadanie_odczytu = None
+        self.stan_pracy_zmieniony.emit()
+        self.komunikat("read.no_vision", model=model)
+        from gui.dialog_brak_wizji import otworz_poradnik
+
+        dialog = otworz_poradnik(self.window(), model, "ocr", list(zainstalowane or []))
+        if dialog.akcja == "uzyj" and dialog.wybrany_model:
+            klucz = "ocr_model" if self._wlasny_model_ocr else "ollama_model"
+            self.model_wizji_wybrany.emit(klucz, dialog.wybrany_model)
+            if (self._model_ocr == dialog.wybrany_model and self._ostatni_odczyt
+                    and not self.pracuje):
+                self.uruchom(*self._ostatni_odczyt)
+                return
+        elif dialog.akcja == "ustawienia":
+            self.otworz_ustawienia.emit()
+        self.tryb_automatyczny = False
+        self.odczyt_nieudany.emit("")
 
     @Slot()
     def _odczyt_anulowano(self) -> None:
         self._zadanie_odczytu = None
+        self.tryb_automatyczny = False
         self.stan_pracy_zmieniony.emit()
         self.komunikat("read.cancelled")
+        self.odczyt_nieudany.emit("")
 
     def _anuluj_odczyt(self) -> None:
         if self._zadanie_odczytu is not None:

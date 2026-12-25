@@ -26,6 +26,7 @@ BINARY_DATA = (
     ("baza/schemat", "baza/schemat"),
     ("i18n/pl.json", "i18n"),
     ("i18n/en.json", "i18n"),
+    ("uslugi/modele_wizji.json", "uslugi"),
     ("docs/ai_core/contracts_v1.schema.json", "docs/ai_core"),
     ("docs/ai_core/tools_v1.json", "docs/ai_core"),
 )

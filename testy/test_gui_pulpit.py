@@ -150,6 +150,7 @@ class TestPulpit(unittest.TestCase):
             "unpaid_count": 5, "unpaid_grosze": 1515,
             "overdue_count": 1, "overdue_grosze": 101,
             "due_soon_count": 2, "due_soon_grosze": 505,
+            "old_overdue_count": 0,
         })
         window = self.okno()
         pola = window.pulpit.wartosci
@@ -265,7 +266,7 @@ class TestPulpit(unittest.TestCase):
         self.assertEqual(kreator.podglad.liczba_stron, 2)
         self.assertEqual(kreator.formularz.ed_kwota.text(), "123,45")
         self.assertEqual(kreator.odczyt.pole_odczytu.toPlainText(), "Tekst z OCR")
-        self.assertEqual(kreator.nawigacja.count(), 5)
+        self.assertEqual(kreator.nawigacja.count(), 4)
 
     def test_plan_i_historia_otwieraja_wlasciwe_ekrany(self):
         self.faktura("historyczna", "1,00", okres_do="2026-10-31")
@@ -423,7 +424,7 @@ class TestPulpit(unittest.TestCase):
         with patch.object(window.monitor, "zlec"):
             window._plan_financial_change(ident)
         self.assertEqual(formularz.wybor_status.currentData(), "oplacony")
-        self.assertEqual(formularz.ed_oplacono.text(), "2026-11-12")
+        self.assertEqual(formularz.ed_oplacono.text(), "12.11.2026")  # ekran: DD.MM.RRRR
         self.assertEqual(formularz.ed_uwagi.toPlainText(), "Niezapisana notatka")
         self.assertNotEqual(formularz.stan(), window.kreator._zapisany_formularz)
 
@@ -496,8 +497,8 @@ class TestPulpit(unittest.TestCase):
         kreator.karty.setCurrentIndex(kreator.ETAP_ANALIZA)
         with patch.object(QMessageBox, "warning") as ostrzezenie:
             kreator.analiza._analiza_blad(25, ExtractionContextExceeded.code)
-        self.assertIn("Odczytaj zaznaczenie", ostrzezenie.call_args.args[2])
-        self.assertEqual(kreator.karty.currentIndex(), kreator.ETAP_ODCZYT)
+        self.assertIn("Analizuj zaznaczony fragment", ostrzezenie.call_args.args[2])
+        self.assertEqual(kreator.karty.currentIndex(), kreator.ETAP_ANALIZA)
         self.assertEqual(kreator.odczyt.pole_odczytu.toPlainText(), "Pełny tekst DEMO")
 
     def test_otwarcie_faktury_agenta_nie_porzuca_formularza_bez_zgody(self):

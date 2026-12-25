@@ -307,13 +307,17 @@ class TestKwoty(unittest.TestCase):
         for wartosc, oczekiwana in (
             ("1 234,56", 123456), ("1\u00a0234,56", 123456),
             ("0", 0), ("2.4", 240), ("2,40", 240),
+            # Model i użytkownicy często dopisują walutę.
+            ("87,40 zł", 8740), ("87,40zł", 8740), ("PLN 87,40", 8740),
+            ("87,40 PLN", 8740), ("1 234,50 zł", 123450), ("87,40 złotych", 8740),
         ):
             with self.subTest(wartosc=wartosc):
                 self.assertEqual(kwota_na_grosze(wartosc), oczekiwana)
         self.assertEqual(grosze_na_kwote(123456), "1234,56")
 
     def test_kwota_bledna(self):
-        for wartosc in ("", "-1", "12,345", "NaN", "1e3", "1,2,3", "1.000,00"):
+        for wartosc in ("", "-1", "12,345", "NaN", "1e3", "1,2,3", "1.000,00",
+                        "zł", "12,345 zł", "EUR 10,00"):
             with self.subTest(wartosc=wartosc):
                 with self.assertRaises(ValueError):
                     kwota_na_grosze(wartosc)

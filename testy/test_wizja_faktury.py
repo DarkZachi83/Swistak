@@ -99,7 +99,7 @@ class TestEkstrakcjaWizyjna(unittest.TestCase):
         # a aplikacja i tak niezależnie sprawdza dowody w odczycie.
         ostatnia = request.call_args.args[1]["messages"][-1]
         self.assertIn("124,50", ostatnia["content"])
-        self.assertIn("POMOCNICZY TEKST OCR", ostatnia["content"])
+        self.assertIn("TEKST DOKUMENTU", ostatnia["content"])
         self.assertEqual(ostatnia["images"], ["ZmFrZQ=="])
 
     def test_gemma3_analizuje_obraz_mimo_niepelnych_capabilities(self):

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
+    QAbstractItemView, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
     QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
     QSplitter, QStackedWidget, QStyle, QVBoxLayout, QWidget,
 )
@@ -33,17 +33,21 @@ from uslugi.wzorce import MagazynWzorcow
 class KreatorFaktury(QScrollArea):
     """Otwarty PDF, odczyt, analiza i świadomy zapis faktury."""
 
-    ETAP_ODCZYT = 0
-    ETAP_ANALIZA = 1
-    ETAP_EDYCJA = 2
-    ETAP_FAKTURA = 3
-    ETAP_DOKUMENTY = 4
-    ETAPY = ("tab.read", "tab.ai", "tab.edit", "tab.bill", "tab.documents")
+    # Odczyt PDF/OCR nie jest osobnym etapem: wykonuje go Analiza AI
+    # (karta TEKST). ETAP_ODCZYT zostaje jako alias dla zgodności.
+    ETAP_ANALIZA = 0
+    ETAP_ODCZYT = ETAP_ANALIZA
+    ETAP_EDYCJA = 1
+    ETAP_FAKTURA = 2
+    ETAP_DOKUMENTY = 3
+    ETAPY = ("tab.ai", "tab.edit", "tab.bill", "tab.documents")
 
     pokaz_kreator = Signal()
     pokaz_agenta = Signal()
     wybor_modelu = Signal()
     model_zmieniony = Signal(str)
+    model_wizji_wybrany = Signal(str, str)
+    otworz_ustawienia = Signal()
     analiza_zadana = Signal()
     odswiez_dokumenty = Signal()
     kategorie_zmienione = Signal()
@@ -57,6 +61,13 @@ class KreatorFaktury(QScrollArea):
         self.aktualny_dokument_id: int | None = None
         self._zapisany_formularz: StanFormularza | None = None
         self._wybrany_obszar: Zaznaczenie | None = None
+        # Zakres bieżącego odczytu: None, "caly" lub "obszar".
+        self._odczyt_zakres: str | None = None
+        self._zakres_w_toku: str | None = None
+        # Analiza czekająca na zakończenie odczytu: None, "pelna", "zaznaczenie".
+        self._po_odczycie: str | None = None
+        # Składniki zatwierdzone w analizie do zapisu z fakturą (None: bez zmian).
+        self._skladniki_do_zapisu: list | None = None
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setWidgetResizable(True)
         tresc_kreatora = QWidget()
@@ -147,7 +158,7 @@ class KreatorFaktury(QScrollArea):
         self.odczyt = ZakladkaOdczytu()
         self.odczyt.wczytaj_ustawienia(prefs)
         self.analiza = ZakladkaAnalizy(self.rejestr, self.magazyn_wzorcow, prefs)
-        self.karty.addWidget(self.odczyt)
+        self.analiza.dodaj_karte_tekstu(self.odczyt)
         self.karty.addWidget(self.analiza)
         self.formularz = FormularzFaktury(self.rejestr, self)
         self.karty.addWidget(self.formularz.edycja)
@@ -159,10 +170,22 @@ class KreatorFaktury(QScrollArea):
         self.formularz.wzorzec_zadany.connect(self._zaproponuj_zapis_wzorca)
         self.karty.addWidget(self._zbuduj_liste())
         self.odczyt.odczyt_zadany.connect(self._start_odczytu)
+        self.odczyt.model_wizji_wybrany.connect(self.model_wizji_wybrany)
+        self.odczyt.otworz_ustawienia.connect(self.otworz_ustawienia)
+        self.analiza.model_wizji_wybrany.connect(self.model_wizji_wybrany)
+        self.analiza.otworz_ustawienia.connect(self.otworz_ustawienia)
+        self.analiza.odczyt_tekstu_zadany.connect(lambda: self._odczyt_i_analiza("pelna"))
+        self.analiza.odczyt_potrzebny.connect(lambda: self._odczyt_i_analiza("pelna"))
+        self.analiza.analiza_zaznaczenia_zadana.connect(
+            lambda: self._odczyt_i_analiza("zaznaczenie")
+        )
+        self.analiza.qr_zadany.connect(self._otworz_qr)
         self.odczyt.analiza_zadana.connect(self.analiza.uruchom)
         self.odczyt.qr_zadany.connect(self._otworz_qr)
         self.odczyt.tekst_zmieniony.connect(self._aktualizuj_dostepnosc)
+        self.odczyt.tekst_odczytany.connect(self._odczyt_zakonczony)
         self.odczyt.tekst_odczytany.connect(self.analiza.wykryj_wzorzec)
+        self.odczyt.odczyt_nieudany.connect(self._odczyt_nieudany)
         self.odczyt.stan_pracy_zmieniony.connect(self._aktualizuj_dostepnosc)
         self.odczyt.status_zmieniony.connect(self.status_zmieniony)
         self.analiza.pokaz_agenta.connect(self.pokaz_agenta)
@@ -174,12 +197,13 @@ class KreatorFaktury(QScrollArea):
         self.analiza.stan_pracy_zmieniony.connect(self._aktualizuj_dostepnosc)
         self.analiza.limit_kontekstu.connect(self._pokaz_limit_kontekstu)
         self.analiza.sugestie_zatwierdzone.connect(self._zastosuj_sugestie)
+        self.analiza.skladniki_zatwierdzone.connect(self._zastosuj_skladniki)
         self.analiza.wzorzec_odswiezony.connect(self._aktualizuj_tekst_propozycji)
         self.analiza.status_zmieniony.connect(self.status_zmieniony)
         self.nawigacja.currentRowChanged.connect(self.karty.setCurrentIndex)
         self.karty.currentChanged.connect(self.nawigacja.setCurrentRow)
         self.karty.currentChanged.connect(self._zmieniony_etap)
-        self.nawigacja.setCurrentRow(self.ETAP_ODCZYT)
+        self.nawigacja.setCurrentRow(self.ETAP_ANALIZA)
         dzielnik.addWidget(self.karty)
         dzielnik.setChildrenCollapsible(False)
         dzielnik.setStretchFactor(0, 1)
@@ -307,6 +331,11 @@ class KreatorFaktury(QScrollArea):
     def _pokaz_edycje(self) -> None:
         self.karty.setCurrentWidget(self.formularz.edycja)
 
+    @Slot(object)
+    def _zastosuj_skladniki(self, skladniki: list) -> None:
+        self._skladniki_do_zapisu = list(skladniki)
+        self.formularz.ustaw_skladniki(skladniki)
+
     @Slot(dict)
     def _zastosuj_sugestie(self, sugestie: dict[str, str]) -> None:
         self.formularz.wypelnij_z_analizy(sugestie)
@@ -322,6 +351,8 @@ class KreatorFaktury(QScrollArea):
         )
         self.analiza.ustaw_wejscie(
             self.aktualny_dokument_id, self.odczyt.tekst, odczyt_trwa=self.odczyt.pracuje,
+            tekst_kompletny=self._odczyt_zakres == "caly",
+            obszar=self._wybrany_obszar is not None,
         )
         pracuje = self.pracuje
         self.otworz_przycisk.setEnabled(not pracuje)
@@ -333,24 +364,73 @@ class KreatorFaktury(QScrollArea):
 
     @Slot()
     def _pokaz_limit_kontekstu(self) -> None:
-        self.karty.setCurrentIndex(self.ETAP_ODCZYT)
+        self.karty.setCurrentIndex(self.ETAP_ANALIZA)
         self.odczyt.komunikat("ai.context_exceeded")
 
     @Slot(bool)
-    def _start_odczytu(self, tylko_obszar: bool) -> None:
+    def _start_odczytu(self, tylko_obszar: bool) -> bool:
+        """Odczyt całego PDF lub zaznaczenia (karta TEKST albo przed analizą)."""
         if self.aktualny_dokument_id is None or self.pracuje:
-            return
+            return False
         obszar = self._wybrany_obszar if tylko_obszar else None
         if tylko_obszar and obszar is None:
-            return
+            return False
         try:
             sciezka = self.rejestr.sciezka_pdf(self.aktualny_dokument_id)
         except (OSError, ValueError) as blad:
             QMessageBox.warning(self.window(), t("msg.pdf"), str(blad))
-            return
+            return False
         self.analiza.wyczysc_wynik()
-        self.karty.setCurrentIndex(self.ETAP_ODCZYT)
+        self.karty.setCurrentIndex(self.ETAP_ANALIZA)
+        self._zakres_w_toku = "obszar" if obszar is not None else "caly"
         self.odczyt.uruchom(sciezka, obszar)
+        return True
+
+    def _odczyt_i_analiza(self, tryb: str) -> None:
+        """Analiza AI zaczyna się od odczytu tekstu — OCR jest wymagany."""
+        if tryb == "zaznaczenie" and self._wybrany_obszar is None:
+            return
+        self._po_odczycie = tryb
+        self.odczyt.tryb_automatyczny = True
+        if not self._start_odczytu(tryb == "zaznaczenie"):
+            self._po_odczycie = None
+            self.odczyt.tryb_automatyczny = False
+            return
+        self.analiza.pokaz_odczyt()
+
+    @Slot()
+    def _odczyt_zakonczony(self) -> None:
+        self._odczyt_zakres = self._zakres_w_toku
+        self._zakres_w_toku = None
+        self._aktualizuj_dostepnosc()
+        tryb, self._po_odczycie = self._po_odczycie, None
+        if tryb is None:
+            return
+        if not self.odczyt.tekst.strip():
+            self.analiza.zakoncz_odczyt("ai.no_text")
+            self._pokaz_brak_tekstu("")
+            return
+        self.analiza.zakoncz_odczyt("ai.start")
+        self.analiza.uruchom(bez_obrazow=tryb == "zaznaczenie", po_odczycie=True)
+
+    @Slot(str)
+    def _odczyt_nieudany(self, komunikat: str) -> None:
+        self._zakres_w_toku = None
+        oczekiwano = self._po_odczycie is not None
+        self._po_odczycie = None
+        if not oczekiwano:
+            return
+        self.analiza.zakoncz_odczyt("ai.no_text" if komunikat else "ai.start")
+        if komunikat:
+            self._pokaz_brak_tekstu(komunikat)
+
+    def _pokaz_brak_tekstu(self, szczegoly: str) -> None:
+        from gui.dialog_brak_wizji import DialogBrakTekstu
+
+        dialog = DialogBrakTekstu(self.window(), szczegoly)
+        dialog.exec()
+        if dialog.akcja == "ustawienia":
+            self.otworz_ustawienia.emit()
 
     def _otworz_qr(self) -> None:
         """Odczytaj QR lokalnie, bez zapisu i bez wywołania bankowości."""
@@ -448,6 +528,9 @@ class KreatorFaktury(QScrollArea):
 
     def _wyswietl_dokument(self, dokument_id: int) -> None:
         self._wybrany_obszar = None
+        self._odczyt_zakres = None
+        self._zakres_w_toku = None
+        self._po_odczycie = None
         self.analiza.resetuj_dokument()
         self.formularz.ukryj_propozycje_wzorca()
         self.odczyt.resetuj_dokument()
@@ -462,10 +545,12 @@ class KreatorFaktury(QScrollArea):
         self.aktualny_dokument_id = dokument_id
         zapis = self.rejestr.rachunek(dokument_id)
         self.formularz.wczytaj_dokument(dokument["nazwa_zrodlowa"], zapis)
+        self._skladniki_do_zapisu = None
+        self.formularz.ustaw_skladniki(self.rejestr.skladniki(dokument_id))
         self._zapisany_formularz = self.formularz.stan()
         self._aktualizuj_dostepnosc()
         self.karty.setCurrentIndex(
-            self.ETAP_FAKTURA if zapis is not None else self.ETAP_ODCZYT
+            self.ETAP_FAKTURA if zapis is not None else self.ETAP_ANALIZA
         )
         self._status("msg.opened", name=dokument["nazwa_zrodlowa"])
 
@@ -531,6 +616,8 @@ class KreatorFaktury(QScrollArea):
         if self.aktualny_dokument_id is None:
             return
         try:
+            if not self._zapytaj_o_stara_platnosc():
+                return
             formularz = self.formularz.stan()
             zapisany = self._zapisany_formularz
             data_oplacenia = formularz.oplacono.strip() if formularz.status == "oplacony" else ""
@@ -577,10 +664,13 @@ class KreatorFaktury(QScrollArea):
                 uwagi=formularz.uwagi,
                 data_oplacenia=data_oplacenia,
             )
-            zapisany_id = zapisz_z_potwierdzeniem(self.window(), self.rejestr, dane)
+            zapisany_id = zapisz_z_potwierdzeniem(
+                self.window(), self.rejestr, dane, skladniki=self._skladniki_do_zapisu,
+            )
             if zapisany_id is None:
                 self._status("invoice.overwrite_cancelled")
                 return
+            self._skladniki_do_zapisu = None
             self.formularz.wczytaj_platnosc(self.rejestr.rachunek(self.aktualny_dokument_id))
             self._zapisany_formularz = self.formularz.stan()
             self.faktura_zapisana.emit(zapisany_id)
@@ -598,6 +688,61 @@ class KreatorFaktury(QScrollArea):
             self.formularz.ustaw_fokus_daty(wystawienia=wystawienia)
         except (ValueError, OSError, sqlite3.Error) as blad:
             QMessageBox.warning(self.window(), t("msg.bill_save_error"), str(blad))
+
+    DNI_DO_PYTANIA_O_PLATNOSC = 30
+
+    def _zapytaj_o_stara_platnosc(self) -> bool:
+        """Nowa faktura z terminem sprzed ponad 30 dni: zapytaj, czy już opłacona.
+
+        Zwraca False, gdy użytkownik anulował zapis. Status zmieniamy wyłącznie
+        po decyzji użytkownika i z datą, którą on podał.
+        """
+        from datetime import date, timedelta
+
+        from ai_core.hybrid import today_warsaw
+        from uslugi.daty import data_do_zapisu, data_na_ekran
+
+        stan = self.formularz.stan()
+        if (stan.status != "do_zaplaty" or self.aktualny_dokument_id is None
+                or self.rejestr.rachunek(self.aktualny_dokument_id) is not None):
+            return True
+        termin = stan.termin or stan.wystawiono
+        try:
+            termin_data = date.fromisoformat(termin)
+        except ValueError:
+            return True
+        dzis = date.fromisoformat(today_warsaw())
+        dni = (dzis - termin_data).days
+        if dni <= self.DNI_DO_PYTANIA_O_PLATNOSC:
+            return True
+        pytanie = QMessageBox(self.window())
+        pytanie.setIcon(QMessageBox.Icon.Question)
+        pytanie.setWindowTitle(t("payment.old_title"))
+        pytanie.setText(t("payment.old_question", days=dni, due=data_na_ekran(termin)))
+        tak = pytanie.addButton(t("payment.old_paid"), QMessageBox.ButtonRole.YesRole)
+        nie = pytanie.addButton(t("payment.old_unpaid"), QMessageBox.ButtonRole.NoRole)
+        pytanie.addButton(QMessageBox.StandardButton.Cancel)
+        pytanie.setDefaultButton(tak)
+        pytanie.exec()
+        if pytanie.clickedButton() is nie:
+            return True
+        if pytanie.clickedButton() is not tak:
+            return False
+        tekst, ok = QInputDialog.getText(
+            self.window(), t("payment.old_title"), t("payment.old_date"),
+            text=data_na_ekran(termin),
+        )
+        if not ok:
+            return False
+        data_iso = data_do_zapisu(tekst)
+        try:
+            if date.fromisoformat(data_iso) > dzis:
+                raise ValueError
+        except ValueError:
+            QMessageBox.warning(self.window(), t("payment.old_title"), t("payment.old_bad_date"))
+            return False
+        self.formularz.ustaw_oplacona(data_iso)
+        return True
 
     def _zmien_strone(self, krok: int) -> None:
         try:

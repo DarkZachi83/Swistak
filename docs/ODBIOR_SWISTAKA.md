@@ -29,7 +29,7 @@ W **Ustawieniach** wybierz używany model z lokalnej Ollamy i kliknij **Zapisz**
 
 | Próba | Czynność | Wynik oczekiwany |
 | --- | --- | --- |
-| PDF i skan | Otwórz po kolei oba dokumenty przez **Nowa faktura → Importuj PDF → Odczytaj cały PDF**. | PDF z tekstem korzysta z warstwy tekstowej, skan z OCR. Otwarty PDF ma prawidłową liczbę stron. |
+| PDF i skan | Otwórz po kolei oba dokumenty przez **Nowa faktura → Importuj PDF → Analizuj fakturę przez AI**. | Analiza sama odczytuje tekst: PDF z tekstem korzysta z warstwy tekstowej, skan z OCR (karta **TEKST**). Otwarty PDF ma prawidłową liczbę stron. |
 | Analiza i korekta | Uruchom analizę AI bez OCR na modelu vision, a następnie powtórz z OCR. Porównaj dostawcę, numer, kwotę, termin i okres z PDF-em. Pola z obrazu niepotwierdzone przez OCR potwierdź ręcznie. Przenieś wyłącznie zweryfikowane pola i popraw formularz. | Kwoty i daty zgadzają się z dokumentem po korekcie. Przed kliknięciem **Zapisz fakturę** zaimportowany dokument jest dostępny w **Dokumentach**, a nowej pozycji w **Moich fakturach** jeszcze nie ma. |
 | Nawigacja | Przed zapisem przejdź przez **Pulpit → Historia → Ustawienia → Nowa faktura**, przełącz PL/EN i zmień szerokość okna. | Wracasz do tego samego dokumentu, strony PDF-u, etapu i treści formularza. |
 | Zapis i duplikat | Zapisz zatwierdzoną fakturę. Otwórz ją ponownie w **Moich fakturach**, zmień np. testową uwagę i ponownie wybierz zapis. W pierwszej próbie odmów nadpisania. | W tabeli jest jeden rekord dla tej faktury. Odmowa zostawia zapisane dane w dotychczasowej postaci. Świadome nadpisanie w drugiej próbie aktualizuje ten sam rekord. |

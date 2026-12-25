@@ -32,7 +32,7 @@ DIRECTORIES = {
     "ai_core": frozenset({".py"}),
     "baza": frozenset({".py", ".sql"}),
     "gui": frozenset({".py"}),
-    "uslugi": frozenset({".py"}),
+    "uslugi": frozenset({".py", ".json"}),
     "i18n": frozenset({".py", ".json"}),
 }
 PACKAGE_SCRIPTS = {

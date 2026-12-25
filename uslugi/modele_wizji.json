@@ -1,0 +1,46 @@
+{
+  "wersja": 1,
+  "zrodlo": "Biblioteka Ollamy (ollama.com/library), stan na 2026-12-02. Rozmiary to pobierane pliki; wymagania RAM są przybliżone.",
+  "modele": [
+    {
+      "nazwa": "gemma3:4b",
+      "rozmiar_gb": 3.3,
+      "min_ram_gb": 8,
+      "min_ollama": "0.6",
+      "polecany": true,
+      "opis": {"pl": "polecany na start, sprawdzony w Świstaku", "en": "recommended to start, tested with Świstak"}
+    },
+    {
+      "nazwa": "qwen3-vl:4b",
+      "rozmiar_gb": 3.3,
+      "min_ram_gb": 8,
+      "min_ollama": "0.12.7",
+      "polecany": false,
+      "opis": {"pl": "dobrze czyta dokumenty", "en": "good at reading documents"}
+    },
+    {
+      "nazwa": "qwen3-vl:8b",
+      "rozmiar_gb": 6.1,
+      "min_ram_gb": 16,
+      "min_ollama": "0.12.7",
+      "polecany": false,
+      "opis": {"pl": "dokładniejszy, wolniejszy", "en": "more accurate, slower"}
+    },
+    {
+      "nazwa": "gemma3:12b",
+      "rozmiar_gb": 8.1,
+      "min_ram_gb": 16,
+      "min_ollama": "0.6",
+      "polecany": false,
+      "opis": {"pl": "dokładniejszy, potrzebuje więcej pamięci", "en": "more accurate, needs more memory"}
+    },
+    {
+      "nazwa": "qwen3-vl:2b",
+      "rozmiar_gb": 1.9,
+      "min_ram_gb": 4,
+      "min_ollama": "0.12.7",
+      "polecany": false,
+      "opis": {"pl": "dla słabszych komputerów, mniej dokładny", "en": "for weaker computers, less accurate"}
+    }
+  ]
+}

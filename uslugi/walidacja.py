@@ -43,6 +43,29 @@ def zweryfikuj_numer_konta(wartosc: str) -> str:
     return numer
 
 
+def formatuj_numer_konta(wartosc: str | None) -> str:
+    """Numer konta do wyświetlenia w grupach, jak w bankach i na fakturach.
+
+    NRB: „61 1090 1014 0000 0712 1981 2874”; IBAN: „PL61 1090 1014 …”.
+    Inny napis (np. błędny numer w trakcie poprawiania) zostaje bez zmian.
+    """
+    numer = normalizuj_iban(wartosc or "")
+    if re.fullmatch(r"[0-9]{26}", numer):
+        return numer[:2] + " " + " ".join(numer[i:i + 4] for i in range(2, 26, 4))
+    if re.fullmatch(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}", numer):
+        return " ".join(numer[i:i + 4] for i in range(0, len(numer), 4))
+    return (wartosc or "").strip()
+
+
+def konto_w_tekscie(wartosc: str, tekst: str) -> bool:
+    """Czy ten sam ciąg cyfr rachunku występuje w tekście dokumentu."""
+    cyfry = re.sub(r"\D", "", normalizuj_iban(wartosc or "")[-26:])
+    if len(cyfry) != 26:
+        return False
+    zlaczony = re.sub(r"(?<=\d)[ \u00a0-](?=\d)", "", tekst or "")
+    return re.search(rf"(?<!\d){cyfry}(?!\d)", zlaczony) is not None
+
+
 def normalizuj_nip(value: str) -> str | None:
     """Zwróć 10 cyfr tylko dla NIP-u z poprawną sumą kontrolną."""
     digits = re.sub(r"[\s-]", "", value)

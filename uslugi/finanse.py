@@ -107,18 +107,48 @@ def uniewaznij_kompletnosc(db: sqlite3.Connection, cykl: str | None, powod: str)
     return True
 
 
+DNI_OKNA_PLATNOSCI = 7
+
+
+def pilnosc_platnosci(status: str, termin_iso: str | None, dzis_iso: str) -> str | None:
+    """Pilność nieopłaconej faktury — te same granice co karty na pulpicie.
+
+    "po_terminie" (termin przed dziś), "wkrotce" (dziś i kolejne 7 dni),
+    "pozniej" (dalej niż 7 dni); None — opłacona albo bez terminu.
+    """
+    if status != "do_zaplaty" or not termin_iso:
+        return None
+    try:
+        termin, dzis = date.fromisoformat(termin_iso), date.fromisoformat(dzis_iso)
+    except ValueError:
+        return None
+    if termin < dzis:
+        return "po_terminie"
+    if termin <= dzis + timedelta(days=DNI_OKNA_PLATNOSCI):
+        return "wkrotce"
+    return "pozniej"
+
+
 class Finanse:
     def __init__(self, db: sqlite3.Connection):
         self.db = db
 
+    DNI_DAWNO_PO_TERMINIE = 90
+
     def podsumowanie_terminow(self, dzisiaj: date) -> dict[str, int]:
-        """Aktywne należności. Okno płatności obejmuje dziś i kolejne 7 dni."""
+        """Aktywne należności. Okno płatności obejmuje dziś i kolejne 7 dni.
+
+        ``old_overdue_*``: ponad 90 dni po terminie — zwykle dawno opłacone
+        faktury archiwalne, których płatności nikt nie wpisał.
+        """
         dzien = dzisiaj.isoformat()
         koniec = (dzisiaj + timedelta(days=7)).isoformat()
+        dawno = (dzisiaj - timedelta(days=self.DNI_DAWNO_PO_TERMINIE)).isoformat()
         row = self.db.execute(
             """
             WITH naleznosci AS (
                 SELECT kwota_grosze, termin_platnosci < :dzis AS po_terminie,
+                       termin_platnosci < :dawno AS dawno_po_terminie,
                        termin_platnosci BETWEEN :dzis AND :koniec AS wkrotce
                 FROM rachunki WHERE wycofano_utc IS NULL AND status='do_zaplaty'
             )
@@ -127,10 +157,11 @@ class Finanse:
                    COUNT(*) FILTER (WHERE po_terminie) AS overdue_count,
                    COALESCE(SUM(kwota_grosze) FILTER (WHERE po_terminie), 0) AS overdue_grosze,
                    COUNT(*) FILTER (WHERE wkrotce) AS due_soon_count,
-                   COALESCE(SUM(kwota_grosze) FILTER (WHERE wkrotce), 0) AS due_soon_grosze
+                   COALESCE(SUM(kwota_grosze) FILTER (WHERE wkrotce), 0) AS due_soon_grosze,
+                   COUNT(*) FILTER (WHERE dawno_po_terminie) AS old_overdue_count
             FROM naleznosci
             """,
-            {"dzis": dzien, "koniec": koniec},
+            {"dzis": dzien, "koniec": koniec, "dawno": dawno},
         ).fetchone()
         return dict(row)
 

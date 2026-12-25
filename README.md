@@ -107,6 +107,14 @@ cichu i nie wysyła faktur do chmury. Obrazy powstają tymczasowo w pamięci
 operacyjnej. Limit czasu analizy (60–1800 s, domyślnie 300 s) ustawisz
 w **Ustawieniach**.
 
+### Składniki faktury
+
+Faktury rozliczeniowe (gaz, prąd) mają tabelę opłat: paliwo lub energię,
+abonament, opłaty dystrybucyjne. Analiza AI odczytuje je w karcie
+**SKŁADNIKI**, sprawdza każdy wiersz z tekstem dokumentu i porównuje sumę
+z „Razem” faktury. Składniki zapisują się razem z fakturą.
+[Szczegóły](docs/SKLADNIKI_FAKTURY.md).
+
 ### OCR lokalnym modelem
 
 W **Ustawieniach → Odczyt OCR i analiza AI** wybierz silnik OCR dla stron
@@ -117,6 +125,12 @@ bez warstwy tekstowej:
 | **Automatycznie** (domyślnie) | Tesseract, a gdy go brak lub nic nie odczytał — lokalny model vision |
 | **Tylko Tesseract** | Dotychczasowe zachowanie |
 | **Tylko lokalny model** | Model Ollamy z obsługą obrazów (np. `gemma3:4b`) przepisuje strony |
+
+Gdy wybrany model rozumie tylko tekst (np. `qwen3:8b`), Świstak nie wysyła
+mu obrazów i otwiera poradnik **„Wybrany model nie widzi obrazów faktury”**.
+Poradnik proponuje model już zainstalowany albo gotowe polecenie instalacji
+dopasowane do pamięci komputera. W Ustawieniach przy nazwie modelu widać,
+czy „widzi obrazy”.
 
 Strony przepisane przez model są oznaczone **OCR modelu AI**. Dowód
 potwierdzony wyłącznie takim odczytem dostaje osobne ostrzeżenie, bo
@@ -150,8 +164,8 @@ W zakładce **Analiza AI → DANE** oraz w **Edycji danych** przycisk wyboru/dod
 ## Jak to działa
 
 1. **Importuj PDF** — dokument trafia do prywatnego archiwum, a Świstak pokazuje jego podgląd.
-2. **Odczytaj dokument** — w zakładce **Odczyt PDF** uruchom odczyt całego dokumentu albo zaznaczonego fragmentu. Opcjonalnie kliknij **Odczytaj QR**, sprawdź wyświetlone dane i świadomie przenieś kwotę oraz numer konta.
-3. **Uruchom lokalną analizę AI** — w zakładce **Analiza AI** poproś Ollamę o propozycje pól rachunku.
+2. **Uruchom analizę AI** — w etapie **Analiza AI** kliknij **Analizuj fakturę przez AI**. Świstak **sam odczyta tekst dokumentu** (warstwa PDF albo OCR), a potem poprosi lokalny model o propozycje pól, porównując obraz faktury z odczytanym tekstem. **Odczyt tekstu (OCR) jest wymagany do prawidłowego działania programu** — gdy się nie uda, Świstak wyjaśni, jak zainstalować Tesseract albo włączyć OCR lokalnym modelem. Odczytany tekst zobaczysz w karcie **TEKST**. Przy bardzo długiej fakturze zaznacz fragment na podglądzie i kliknij **Analizuj zaznaczony fragment**.
+3. **Opcjonalnie kod QR** — w karcie **DANE** kliknij **Odczytaj QR**, sprawdź wyświetlone dane i świadomie przenieś kwotę oraz numer konta.
 4. **Edytuj dane** — przenieś zatwierdzone propozycje do etapu **Edycja danych**, porównaj z PDF i popraw wartości. Pola można także wypełnić ręcznie, bez Ollamy.
 5. **Zatwierdź fakturę** — w etapie **Faktura** sprawdź podsumowanie i kliknij **Zapisz fakturę**. Wróć do zapisanej faktury przez **Moje faktury** w menu bocznym. W **Dokumentach** znajdziesz listę wszystkich PDF-ów.
 6. **Opcjonalnie ucz Świstaka** — po zapisie wybierz **Utwórz wzorzec faktury**. Sprawdź proponowany JSON z regułami i zatwierdź go osobno. Kolejne faktury będą rozpoznawane po NIP-ie sprzedawcy, nazwie i układzie, a Gemma dostanie zatwierdzone wskazówki. Zapis wzorca **nigdy nie jest automatyczny**.

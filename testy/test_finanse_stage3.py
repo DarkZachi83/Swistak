@@ -68,7 +68,7 @@ class TestFinanseEtap3(unittest.TestCase):
 
     def test_schemat_migracje_pieciu_wersji_i_kontrola_kluczy(self):
         names=[r["nazwa"] for r in self.db.execute("SELECT nazwa FROM migracje ORDER BY nazwa")]
-        self.assertEqual(len(names),5)
+        self.assertEqual(len(names),6)  # 006: składniki faktury
         self.assertTrue(names[2].startswith("003_"))
         self.assertEqual(self.db.execute("PRAGMA quick_check").fetchone()[0],"ok")
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(),[])
@@ -453,7 +453,7 @@ class TestMigracjaEtap3(unittest.TestCase):
                 self.assertIsNone(row["data_oplacenia"])
                 self.assertEqual(row["wersja_rekordu"],1)
                 self.assertEqual(upgraded.db.execute(
-                    "SELECT COUNT(*) FROM migracje").fetchone()[0],5)
+                    "SELECT COUNT(*) FROM migracje").fetchone()[0],6)
                 self.assertEqual(len(list((data/"kopie_migracji").glob("*.sqlite3"))),1)
                 self.assertEqual(upgraded.db.execute("PRAGMA foreign_key_check").fetchall(),[])
             finally:

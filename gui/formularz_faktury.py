@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import category_name, t
+from uslugi.daty import data_do_zapisu, data_na_ekran
+from uslugi.walidacja import formatuj_numer_konta
 from uslugi.rachunki import RejestrRachunkow, grosze_na_kwote
 
 
@@ -51,6 +53,7 @@ class FormularzFaktury(QObject):
         self._nazwa_pliku: str | None = None
         self._klucz_podsumowania = "invoice.no_document"
         self._aktualizacja_wzorca = False
+        self._skladniki: list = []  # składniki faktury do podsumowania
         self.edycja = self._zbuduj_formularz()
         self.podsumowanie = self._zbuduj_fakture()
         self.odswiez_kategorie()
@@ -156,6 +159,7 @@ class FormularzFaktury(QObject):
             ("form.due", "termin"), ("form.period_from", "od"),
             ("form.period_to", "do"), ("form.status", "status"),
             ("form.paid_date", "oplacono"), ("form.notes", "uwagi"),
+            ("form.components", "skladniki"),
         )
         for klucz, pole in pola:
             etykieta = QLabel()
@@ -194,6 +198,11 @@ class FormularzFaktury(QObject):
         for label, key in zip(self._form_labels, self._FORM_KEYS):
             label.setText(t(key))
         self.ed_konto.setPlaceholderText(t("form.placeholder_account"))
+        if not getattr(self, "_format_konta_podlaczony", False):
+            # Po wpisaniu: grupy cyfr jak w banku (tylko poprawny numer).
+            self.ed_konto.editingFinished.connect(
+                lambda: self.ed_konto.setText(formatuj_numer_konta(self.ed_konto.text())))
+            self._format_konta_podlaczony = True
         self.ed_kwota.setPlaceholderText(t("form.placeholder_amount"))
         for field in (self.ed_termin, self.ed_od, self.ed_do):
             field.setPlaceholderText(t("form.placeholder_date"))
@@ -260,9 +269,31 @@ class FormularzFaktury(QObject):
             "status": self.wybor_status.currentText(),
             "oplacono": self.ed_oplacono.text() if self.ed_oplacono.isEnabled() else "",
             "uwagi": self.ed_uwagi.toPlainText(),
+            "skladniki": self._opis_skladnikow(),
         }
         for pole, wartosc in wartosci.items():
             self.podsumowanie_wartosci[pole].setText(wartosc.strip() or "—")
+
+    def ustaw_skladniki(self, skladniki: list | None) -> None:
+        """Składniki faktury do podsumowania (z bazy lub zatwierdzone z analizy)."""
+        self._skladniki = list(skladniki or [])
+        self._odswiez_wartosci_podsumowania()
+
+    @property
+    def skladniki(self) -> list:
+        return list(self._skladniki)
+
+    def _opis_skladnikow(self) -> str:
+        from uslugi.skladniki import kwota_ze_znakiem_tekst
+
+        lista = self._skladniki
+        if not lista:
+            return ""
+        wiersze = [f"• {s.nazwa}: {kwota_ze_znakiem_tekst(s.netto_grosze)} zł netto"
+                   for s in lista]
+        suma = sum(s.netto_grosze for s in lista)
+        wiersze.append(t("form.components_sum", sum=kwota_ze_znakiem_tekst(suma)))
+        return "\n".join(wiersze)
 
     def wczytaj_dokument(self, nazwa_pliku: str, zapis: sqlite3.Row | None) -> None:
         self._nazwa_pliku = nazwa_pliku
@@ -281,12 +312,12 @@ class FormularzFaktury(QObject):
     def _wczytaj_rachunek(self, zapis: sqlite3.Row) -> None:
         self.ed_dostawca.setText(zapis["dostawca"])
         self.ed_numer.setText(zapis["numer"])
-        self.ed_konto.setText(zapis["numer_konta"])
+        self.ed_konto.setText(formatuj_numer_konta(zapis["numer_konta"]))
         self.ed_kwota.setText(grosze_na_kwote(zapis["kwota_grosze"]))
-        self.ed_wystawiono.setText(zapis["data_wystawienia"] or "")
-        self.ed_termin.setText(zapis["termin_platnosci"] or "")
-        self.ed_od.setText(zapis["okres_od"] or "")
-        self.ed_do.setText(zapis["okres_do"] or "")
+        self.ed_wystawiono.setText(data_na_ekran(zapis["data_wystawienia"]))
+        self.ed_termin.setText(data_na_ekran(zapis["termin_platnosci"]))
+        self.ed_od.setText(data_na_ekran(zapis["okres_od"]))
+        self.ed_do.setText(data_na_ekran(zapis["okres_do"]))
         self.ed_uwagi.setPlainText(zapis["uwagi"])
         self.odswiez_kategorie(zapis["kategoria_id"])
         self.wczytaj_platnosc(zapis)
@@ -312,9 +343,15 @@ class FormularzFaktury(QObject):
             "okres_do": self.ed_do,
             "numer_konta_bankowego": self.ed_konto,
         }
+        daty = {"data_wystawienia", "termin_platnosci", "okres_od", "okres_do"}
         for pole, kontrolka in pola.items():
             if pole in sugestie:
-                kontrolka.setText(sugestie[pole])
+                wartosc = sugestie[pole]
+                if pole in daty:
+                    wartosc = data_na_ekran(wartosc)
+                elif pole == "numer_konta_bankowego":
+                    wartosc = formatuj_numer_konta(wartosc)
+                kontrolka.setText(wartosc)
         if "kategoria_sugerowana" in sugestie:
             nazwa = sugestie["kategoria_sugerowana"]
             identyfikator = next(
@@ -325,7 +362,7 @@ class FormularzFaktury(QObject):
 
     def wypelnij_z_qr(self, *, kwota_grosze: int, numer_konta: str) -> None:
         self.ed_kwota.setText(grosze_na_kwote(kwota_grosze))
-        self.ed_konto.setText(numer_konta)
+        self.ed_konto.setText(formatuj_numer_konta(numer_konta))
 
     def dane_do_wzorca(self) -> tuple[str, str | None]:
         return self.ed_dostawca.text(), self._nazwa_wybranej_kategorii()
@@ -346,16 +383,18 @@ class FormularzFaktury(QObject):
         return StanFormularza(
             dostawca=self.ed_dostawca.text(),
             numer=self.ed_numer.text(),
-            numer_konta=self.ed_konto.text(),
+            # Ekran: grupy cyfr; zapis i porównania: bez odstępów.
+            numer_konta="".join(self.ed_konto.text().split()),
             kwota=self.ed_kwota.text(),
             kategoria_id=self.wybor_kategoria.currentData(),
-            wystawiono=self.ed_wystawiono.text(),
-            termin=self.ed_termin.text(),
-            okres_od=self.ed_od.text(),
-            okres_do=self.ed_do.text(),
+            # Ekran: DD.MM.RRRR; zapis i porównania: ISO.
+            wystawiono=data_do_zapisu(self.ed_wystawiono.text()),
+            termin=data_do_zapisu(self.ed_termin.text()),
+            okres_od=data_do_zapisu(self.ed_od.text()),
+            okres_do=data_do_zapisu(self.ed_do.text()),
             status=self.wybor_status.currentData(),
             uwagi=self.ed_uwagi.toPlainText(),
-            oplacono=self.ed_oplacono.text(),
+            oplacono=data_do_zapisu(self.ed_oplacono.text()),
         )
 
     def odswiez_kategorie(self, wybrana: int | None = None) -> None:
@@ -371,11 +410,17 @@ class FormularzFaktury(QObject):
         if numer >= 0:
             self.wybor_kategoria.setCurrentIndex(numer)
 
+    def ustaw_oplacona(self, data_iso: str) -> None:
+        """Oznacz w formularzu jako opłaconą (decyzja i data od użytkownika)."""
+        self.wybor_status.setCurrentIndex(self.wybor_status.findData("oplacony"))
+        self.ed_oplacono.setEnabled(True)
+        self.ed_oplacono.setText(data_na_ekran(data_iso))
+
     def wczytaj_platnosc(self, zapis: sqlite3.Row) -> None:
         with QSignalBlocker(self.wybor_status):
             self.wybor_status.setCurrentIndex(self.wybor_status.findData(zapis["status"]))
         self.ed_oplacono.setEnabled(zapis["status"] == "oplacony")
-        self.ed_oplacono.setText(zapis["data_oplacenia"] or "")
+        self.ed_oplacono.setText(data_na_ekran(zapis["data_oplacenia"]))
 
     def _zmiana_statusu_platnosci(self) -> None:
         oplacony = self.wybor_status.currentData() == "oplacony"

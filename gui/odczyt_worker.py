@@ -15,6 +15,7 @@ class SygnalyOdczytu(QObject):
     gotowe = Signal(object)
     blad = Signal(str)
     anulowano = Signal()
+    brak_wizji = Signal(str, object)  # model OCR bez wizji, modele z wizją
 
 
 class ZadanieOdczytu(QRunnable):
@@ -52,6 +53,17 @@ class ZadanieOdczytu(QRunnable):
         except OdczytAnulowany:
             self.sygnaly.anulowano.emit()
         except Exception as blad:
+            from uslugi.ocr_llm import BrakWizjiOCR
+
+            if isinstance(blad, BrakWizjiOCR) and not self.przerwij.is_set():
+                from uslugi.modele_wizji import zainstalowane_z_wizja
+
+                try:
+                    zainstalowane = zainstalowane_z_wizja()
+                except Exception:  # noqa: BLE001
+                    zainstalowane = []
+                self.sygnaly.brak_wizji.emit(blad.model_id, zainstalowane)
+                return
             if self.przerwij.is_set():
                 self.sygnaly.anulowano.emit()
             else:

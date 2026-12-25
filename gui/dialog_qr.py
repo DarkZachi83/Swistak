@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.qr_worker import ZadanieQR
+from uslugi.walidacja import formatuj_numer_konta
 from i18n import t
 from uslugi.kody_qr import KodQR, PlatnoscQR
 from uslugi.rachunki import grosze_na_kwote
@@ -72,7 +73,7 @@ class DialogQR(QDialog):
                     t("qr.payment"),
                     t("qr.recipient") + ": " + p.odbiorca,
                     t("qr.nip") + ": " + p.nip,
-                    t("qr.account") + ": " + p.numer_konta,
+                    t("qr.account") + ": " + formatuj_numer_konta(p.numer_konta),
                     t("qr.amount") + ": " + grosze_na_kwote(p.kwota_grosze) + " PLN",
                     t("qr.transfer_title") + ": " + p.tytul,
                 ))
@@ -95,7 +96,7 @@ class DialogQR(QDialog):
             return
         odpowiedz = QMessageBox.question(
             self, t("qr.title"),
-            t("qr.confirm", amount=grosze_na_kwote(p.kwota_grosze), account=p.numer_konta),
+            t("qr.confirm", amount=grosze_na_kwote(p.kwota_grosze), account=formatuj_numer_konta(p.numer_konta)),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

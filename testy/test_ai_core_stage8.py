@@ -233,7 +233,7 @@ class TestKontekstEkstrakcji(unittest.TestCase):
                 )
             self.assertEqual(wyslij.call_count, 2)  # /api/show i /api/chat
             self.assertNotIn("DEMO-PRIVATE", str(wyjatek.exception))
-            self.assertIn("Odczytaj zaznaczenie", str(wyjatek.exception))
+            self.assertIn("Analizuj zaznaczony fragment", str(wyjatek.exception))
 
 
 class TestStage8SyntheticEndToEnd(unittest.TestCase):
@@ -365,7 +365,9 @@ class TestStage8SyntheticEndToEnd(unittest.TestCase):
     def test_no_sqlite_schema_upgrade_required_for_ai_core_8(self):
         expected = ["001_start.sql", "002_numer_konta.sql",
                     "003_platnosci_wycofanie.sql", "004_plan_rachunkow.sql",
-                    "005_cykle_audyt.sql"]
+                    "005_cykle_audyt.sql",
+                    # Struktura faktury (składniki) — osobny etap po AI Core 8.
+                    "006_skladniki_rachunku.sql"]
         schema = Path(__file__).resolve().parents[1] / "baza" / "schemat"
         found = sorted(x.name for x in schema.glob("[0-9][0-9][0-9]_*.sql"))
         self.assertEqual(found, expected)

@@ -1,6 +1,6 @@
 # Świstak — kody QR (lokalnie)
 
-Nowy przycisk **Odczytaj QR** w etapie **Odczyt PDF / skanu** otwiera osobne okno.
+Przycisk **Odczytaj QR** w etapie **Analiza AI** (karta **DANE**) otwiera osobne okno.
 
 - Strony PDF rasteryzowane są przez istniejące PDFium ze wspólną blokadą wątków.
 - Kody są odczytywane lokalnie przez ZXing-C++ (Apache-2.0); nie korzystamy z Tesseract ani z Ollamy.

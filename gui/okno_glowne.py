@@ -69,6 +69,8 @@ class OknoGlowne(QMainWindow):
         self.kreator.pokaz_kreator.connect(self._pokaz_kreator)
         self.kreator.pokaz_agenta.connect(self._agent_show_panel)
         self.kreator.wybor_modelu.connect(self._wybierz_model_lokalny)
+        self.kreator.model_wizji_wybrany.connect(self._ustaw_model_z_poradnika)
+        self.kreator.otworz_ustawienia.connect(self._open_settings)
         self.kreator.odswiez_dokumenty.connect(self._odswiez_liste)
         self.kreator.faktura_zapisana.connect(self._po_zapisie_faktury)
         self.kreator.status_zmieniony.connect(self._status_kreatora)
@@ -351,6 +353,14 @@ class OknoGlowne(QMainWindow):
         self._wczytaj_ustawienia_modeli(updated)
         self.ustawienia.wczytaj(self.prefs, name)
         self._status("models.selected", name=name)
+
+    def _ustaw_model_z_poradnika(self, klucz: str, nazwa: str) -> None:
+        """Model wybrany w poradniku „nie widzi obrazów” — zapis jak w Ustawieniach."""
+        if klucz not in ("ollama_model", "model_extractor", "ocr_model"):
+            return
+        if self._zastosuj_ustawienia({klucz: nazwa}):
+            self.ustawienia.wczytaj(self.prefs, self.prefs["ollama_model"])
+            self._status("models.selected", name=nazwa)
 
     def _open_settings(self) -> None:
         if self.moduly.currentWidget() is not self.ustawienia:
